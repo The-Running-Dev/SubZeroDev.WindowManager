@@ -34,7 +34,7 @@ public sealed class WallpaperWindow
         presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = false;
         _window.AppWindow.SetPresenter(presenter);
-        _window.AppWindow.IsShownInSwitchers = false;
+        PanelWindow.HideFromSwitchers(_window.AppWindow);
         _window.AppWindow.Closing += (_, e) => e.Cancel = !_closeRequested;
         Handle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
         SetWindowLongPtrW(Handle, GwlExStyle, GetWindowLongPtrW(Handle, GwlExStyle) | WsExToolWindow | WsExNoActivate);

@@ -29,6 +29,7 @@ public sealed unsafe class PanelWindow
     private readonly Window _window;
     private readonly OverlappedPresenter _presenter;
     private bool _closeRequested;
+    private bool _yielding;
 
     public PanelWindow(PanelDefinition definition, MonitorInfo monitor, PanelEdge edge, WmPanel panel)
     {
@@ -50,7 +51,7 @@ public sealed unsafe class PanelWindow
         WantsTopmost = definition.Behaviour != PanelBehaviour.Desktop;
         _presenter.IsAlwaysOnTop = WantsTopmost;
         _window.AppWindow.SetPresenter(_presenter);
-        _window.AppWindow.IsShownInSwitchers = false;
+        PanelWindow.HideFromSwitchers(_window.AppWindow);
         // Panels are shell surfaces: Alt+F4 and WM_CLOSE from elsewhere do not close them.
         _window.AppWindow.Closing += (_, e) => e.Cancel = !_closeRequested;
         _window.Closed += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
@@ -96,6 +97,21 @@ public sealed unsafe class PanelWindow
     private static readonly nint HwndTopmost = -1;
     private static readonly nint HwndNoTopmost = -2;
 
+    /// <summary>
+    /// Keeps a shell surface out of the system switchers. With no Explorer (replacement mode) the call is not
+    /// implemented and there is no list to leave; each surface is a tool window, which keeps it out of the rest.
+    /// </summary>
+    internal static void HideFromSwitchers(Microsoft.UI.Windowing.AppWindow window)
+    {
+        try
+        {
+            window.IsShownInSwitchers = false;
+        }
+        catch (NotImplementedException)
+        {
+        }
+    }
+
     /// <summary>Raised while the window closes, before its handle is destroyed.</summary>
     public event EventHandler? Closed;
 
@@ -129,10 +145,14 @@ public sealed unsafe class PanelWindow
     /// <summary>Whether the panel should be topmost: false for a desktop panel and while its monitor is full-screen.</summary>
     public bool WantsTopmost { get; private set; }
 
-    /// <summary>Puts the panel above or among ordinary windows; a desktop panel is never topmost.</summary>
+    /// <summary>
+    /// Puts the panel above ordinary windows, or (while its monitor is full-screen) below the full-screen
+    /// window; a desktop panel is never topmost.
+    /// </summary>
     public void SetTopmost(bool topmost)
     {
         WantsTopmost = topmost && Definition.Behaviour != PanelBehaviour.Desktop;
+        _yielding = !topmost && Definition.Behaviour != PanelBehaviour.Desktop;
         _presenter.IsAlwaysOnTop = WantsTopmost;
         ApplyTopmost();
     }
@@ -184,6 +204,33 @@ public sealed unsafe class PanelWindow
     /// directly.
     /// </summary>
     public void ApplyTopmost()
+    {
+        MatchTopmost();
+        YieldToForeground();
+    }
+
+    /// <summary>
+    /// Losing <c>WS_EX_TOPMOST</c> leaves a window above every other ordinary one, the full-screen window
+    /// included, so a yielding panel is also put behind the foreground window.
+    /// </summary>
+    private void YieldToForeground()
+    {
+        if (!_yielding || _closeRequested)
+        {
+            return;
+        }
+
+        // A topmost foreground window is already above the panel; inserting behind one would make it topmost again.
+        var foreground = GetForegroundWindow();
+        if (foreground == 0 || foreground == Handle || (GetWindowLongPtrW(foreground, GwlExStyle) & WsExTopmost) != 0)
+        {
+            return;
+        }
+
+        SetWindowPos(Handle, foreground, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
+    }
+
+    private void MatchTopmost()
     {
         if (_closeRequested || WantsTopmost == IsTopmost)
         {
@@ -336,6 +383,9 @@ public sealed unsafe class PanelWindow
 
     [DllImport("user32.dll")]
     private static extern nint GetWindow(nint hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern nint CallWindowProcW(nint previous, nint hwnd, uint message, nuint wParam, nint lParam);

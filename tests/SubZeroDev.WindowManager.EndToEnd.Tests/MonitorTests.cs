@@ -92,7 +92,10 @@ public sealed class MonitorTests
         using (var fullscreen = FullscreenWindow.Open(4000, 0, 5280, 720))
         {
             Assert.True(fullscreen.Foreground, "The full-screen fixture could not take the foreground.");
-            await run.WaitForAsync(s => (bool?)Panels(s).Single()["topmost"] == false, Second);
+            var dropped = await run.WaitForAsync(s => (bool?)Panels(s).Single()["topmost"] == false, Second);
+            var panel = (nint)(long)Panels(dropped).Single()["handle"]!;
+            Assert.True(await WaitAsync(() => Interactive.IsBelow(panel, fullscreen.Handle), Second),
+                "The panel stayed above the full-screen window.");
         }
 
         await run.WaitForAsync(s => (bool?)Panels(s).Single()["topmost"] == true, Second);
@@ -268,6 +271,8 @@ public sealed class MonitorTests
 
         public bool Foreground { get; private set; }
 
+        public nint Handle { get; private set; }
+
         public static FullscreenWindow Open(int left, int top, int right, int bottom)
         {
             var start = new ProcessStartInfo(Path.Combine(HostRun.TestPluginDirectory, "SubZeroDev.WindowManager.TestPlugin.exe"))
@@ -286,7 +291,9 @@ public sealed class MonitorTests
             {
                 while (window._process.StandardOutput.ReadLine() is { } line && line != "ready")
                 {
-                    window.Foreground = line.Split(' ')[1] == "true";
+                    var parts = line.Split(' ');
+                    window.Handle = (nint)long.Parse(parts[0], CultureInfo.InvariantCulture);
+                    window.Foreground = parts[1] == "true";
                 }
 
                 return window;
