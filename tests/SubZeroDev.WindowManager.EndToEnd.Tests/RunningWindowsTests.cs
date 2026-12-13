@@ -63,13 +63,13 @@ public sealed partial class RunningWindowsTests
         Assert.True((bool)Item(status, plain)["hasIcon"]!);
 
         Interactive.Minimise(hwnd);
-        status = await run.WaitForAsync(s => Interactive.IsMinimised(hwnd) && Item(s, normal)["active"]?.GetValue<bool>() == false, TimeSpan.FromSeconds(5));
+        status = await run.WaitForAsync(s => Interactive.IsMinimised(hwnd) && Item(s, normal)["active"]?.GetValue<bool>() == false && Item(s, normal)["bounds"] is not null, TimeSpan.FromSeconds(5));
         Click(Item(status, normal));
         status = await run.WaitForAsync(s => !Interactive.IsMinimised(hwnd) && Interactive.Foreground() == hwnd
             && Item(s, normal)["active"]?.GetValue<bool>() == true, TimeSpan.FromSeconds(5));
 
         // S7.4: the foreground window's item is active and its Button shows it.
-        status = await run.WaitForAsync(s => (string?)Item(s, normal)["activeState"] == "Active", Second);
+        status = await run.WaitForAsync(s => (string?)Item(s, normal)["activeState"] == "Active" && Item(s, normal)["bounds"] is not null, Second);
         Assert.All(Items(status).Where(item => (string?)item["itemKey"] != normal), item => Assert.False((bool)item["active"]!));
 
         Click(Item(status, normal));
