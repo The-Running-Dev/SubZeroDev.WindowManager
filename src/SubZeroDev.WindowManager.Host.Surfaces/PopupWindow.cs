@@ -63,7 +63,7 @@ public sealed class PopupWindow
         presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = true;
         _window.AppWindow.SetPresenter(presenter);
-        _window.AppWindow.IsShownInSwitchers = false;
+        PanelWindow.HideFromSwitchers(_window.AppWindow);
         _window.AppWindow.Closing += (_, e) =>
         {
             if (_closeRequested)

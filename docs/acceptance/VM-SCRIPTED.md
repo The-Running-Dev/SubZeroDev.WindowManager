@@ -40,8 +40,8 @@ Verdicts: **Pass** (the scripted observation held), **Fail**, **Inconclusive** (
 ## Scripted
 
 - Coexistence: the host starts beside Explorer, panels exist, 30 s stability, no log errors or warnings of concern.
-- S28: Win+X, then a real mouse click on the Run entry, repeated; each attempt classified (launched, click lost, popup closed without launch, launched without focus, popup not opened). The click-loss probe gathers evidence for the open bug; it does not fix it.
-- S31: Alt+Tab commits with real chords across three fixture windows, menu-mode control, the Alt-release mask, Esc cancels.
+- S28: Win+X, then a real mouse click on the Run entry, repeated; each attempt classified (launched, click lost, popup closed without launch, launched without focus, popup not opened). The click-loss probe gathers evidence for the open bug; it does not fix it. Replacement stage only: beside Explorer, Win+X is Windows' own.
+- S31: Alt+Tab commits with real chords across three fixture windows, menu-mode control, the Alt-release mask, Esc cancels. Replacement stage only.
 - S29.2: hover over a taskbar button.
 - S29.3: the native `TaskbarProbe.exe` (shipped in the VM package) runs under Explorer to record an Explorer baseline, then again under the replacement shell with the host taskbar trace switched on (`SUBZERODEV_WM_TASKBAR_TRACE`, set for the run and removed afterwards). Native call counts, HRESULTs and the trace are compared. This is always Inconclusive: a person still has to look at the taskbar.
 - S12.6: Win+D hides a real window, the desktop panel stays, a second Win+D restores it, and the panels return below a clicked window.

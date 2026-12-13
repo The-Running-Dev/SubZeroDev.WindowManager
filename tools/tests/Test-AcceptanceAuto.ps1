@@ -152,7 +152,9 @@ Assert-Equal (Get-RunnerTest 'S30') 'Desktop' 'S30'
 Assert-Equal (Get-RunnerTest 'ExplorerRestore') 'ExplorerRestore' 'ExplorerRestore'
 Assert-Equal (Get-RunnerTest 'Replacement') 'ReplacementSignIn' 'Replacement'
 Assert-Equal (Get-RunnerTest 'WaysBack') 'ReplacementSignIn' 'WaysBack'
-Assert-Equal (Get-RunnerTest 'S28 (replacement)') 'Other' 'replacement-shell reruns stay separate'
+Assert-Equal (Get-RunnerTest 'S28 (replacement)') 'WinX' 'S28 runs only under the replacement shell'
+Assert-Equal (Get-RunnerTest 'S31 (replacement)') 'AltTab' 'S31 runs only under the replacement shell'
+Assert-Equal (Get-RunnerTest 'S30 (replacement)') 'Other' 'replacement-shell reruns stay separate'
 Assert-Equal (Get-RunnerTest 'S29.4') 'Other' 'S29.4'
 $runnerSource = [IO.File]::ReadAllText((Join-Path $tools 'Test-AcceptanceVM.ps1'))
 foreach ($name in 'Coexistence', 'WinX', 'Hover', 'AltTab', 'Desktop', 'ExplorerRestore', 'ReplacementSignIn', 'Other') {
