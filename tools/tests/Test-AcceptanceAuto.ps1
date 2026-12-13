@@ -18,6 +18,26 @@ function Assert-Equal($Actual, $Expected, [string] $What) {
 function Assert-True($Value, [string] $What) { if (-not $Value) { throw "Not true: $What" } }
 function Pass([string] $Message) { Write-Host "PASS: $Message" }
 
+# ---------------------------------------------------------------- the documented command line
+
+# Run each script the way the instructions do: Windows PowerShell, -File, no -InstallDirectory.
+# In an empty folder both stop at the missing launcher, before they touch anything.
+$bare = Join-Path ([IO.Path]::GetTempPath()) ('wm-default-directory-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($bare) | Out-Null
+try {
+    foreach ($name in 'Invoke-AcceptanceAuto.ps1', 'Test-AcceptanceVM.ps1') {
+        Copy-Item -LiteralPath (Join-Path $tools $name) -Destination $bare
+        $ErrorActionPreference = 'Continue'
+        $output = (& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $bare $name) 2>&1 | ForEach-Object { "$_" }) -join ''
+        $ErrorActionPreference = 'Stop'
+        $expected = "Launcher missing: $bare\SubZeroDev.WindowManager.exe" -replace '\s', ''
+        Assert-True (($output -replace '\s', '').Contains($expected)) "$name defaults -InstallDirectory to its own folder; got: $output"
+    }
+}
+finally { Remove-Item -LiteralPath $bare -Recurse -Force }
+$global:LASTEXITCODE = 0   # both were expected to fail; CI exits with the last native code
+Pass 'both scripts find their own folder when run with -File.'
+
 # ---------------------------------------------------------------- static checks
 
 $asts = @{}

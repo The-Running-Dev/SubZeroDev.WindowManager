@@ -28,7 +28,7 @@ registers a task, so it needs no elevation and no -AllowSignOut.
 #>
 [CmdletBinding()]
 param(
-    [string] $InstallDirectory = $PSScriptRoot,
+    [string] $InstallDirectory = '',
     [switch] $ConfirmDisposableVm,
     [switch] $IncludeReplacement,
     [switch] $SnapshotTaken,
@@ -45,6 +45,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script inside the Windows acceptance VM.' }
+# Not a parameter default: Windows PowerShell leaves $PSScriptRoot empty there under `-File`.
+if (-not $InstallDirectory) { $InstallDirectory = $PSScriptRoot }
 $install = [IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
 $exe = Join-Path $install 'SubZeroDev.WindowManager.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Launcher missing: $exe. Run the bootstrap first, or pass -InstallDirectory." }

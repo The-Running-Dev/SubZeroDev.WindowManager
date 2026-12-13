@@ -11,7 +11,7 @@ by the tester; collecting logs never marks an acceptance gate passed.
 param(
     [ValidateSet('Checklist','Status','Start','EnableShell','RestoreShell','Record','Collect')]
     [string] $Action = 'Checklist',
-    [string] $InstallDirectory = $PSScriptRoot,
+    [string] $InstallDirectory = '',
     [ValidateSet('Coexistence','ReplacementSignIn','WinX','Hover','AltTab','Desktop','ExplorerRestore','Other')]
     [string] $Test = 'Other',
     [ValidateSet('Pass','Fail','Blocked','NotRun')]
@@ -24,6 +24,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script inside the Windows acceptance VM.' }
+# Not a parameter default: Windows PowerShell leaves $PSScriptRoot empty there under `-File`.
+if (-not $InstallDirectory) { $InstallDirectory = $PSScriptRoot }
 $install = [IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
 $exe = Join-Path $install 'SubZeroDev.WindowManager.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Launcher missing: $exe. Run the bootstrap first, or specify -InstallDirectory." }
