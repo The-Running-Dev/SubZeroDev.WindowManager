@@ -152,7 +152,8 @@ public sealed class PowerMenuTests
             && s["popups"]!.AsArray().Any(p => (string?)p!["plugin"] == Launcher && p["open"]?.GetValue<bool>() == true
                 && (string?)p["focused"] == focused), Reaction);
         Assert.Contains(Dispatches(status), d => d.StartsWith("send launcher.open ", StringComparison.Ordinal) && d.EndsWith(" Plugin", StringComparison.Ordinal));
-        Assert.False(File.Exists(Path.Combine(run.HookDirectory, "desktop-actions.log")));
+        // The log also holds the host's own work-area lines, so only a started entry is ruled out.
+        Assert.DoesNotContain(DesktopActions(run), a => a.StartsWith("winx-launch ", StringComparison.Ordinal));
         Assert.Equal(0, await run.StopAsync());
     }
 
