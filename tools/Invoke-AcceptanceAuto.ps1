@@ -74,7 +74,7 @@ function Invoke-Guardian {
 }
 
 function Register-ResumeTask {
-    $argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Resume -ConfirmDisposableVm -InstallDirectory "{1}"' -f $PSCommandPath, $install
+    $argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Resume -ConfirmDisposableVm -AllowSignOut -InstallDirectory "{1}"' -f $PSCommandPath, $install
     try {
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argument
