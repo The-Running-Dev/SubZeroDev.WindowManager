@@ -35,6 +35,7 @@ try {
     }
 }
 finally { Remove-Item -LiteralPath $bare -Recurse -Force }
+$global:LASTEXITCODE = 0   # both were expected to fail; CI exits with the last native code
 Pass 'both scripts find their own folder when run with -File.'
 
 # ---------------------------------------------------------------- static checks
