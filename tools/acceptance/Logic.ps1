@@ -60,14 +60,15 @@ function ConvertTo-RunnerResult {
 }
 
 # Which manual-runner test a scripted gate belongs to. Gates re-run under the replacement shell
-# carry a suffix and are recorded as 'Other' so they never blur into the coexistence result.
+# carry a suffix and are recorded as 'Other' so they never blur into the coexistence result,
+# except S28 and S31, which only exist under the replacement shell.
 function Get-RunnerTest {
     param([string] $Gate)
     switch -Regex ($Gate) {
         '^Coexistence$' { return 'Coexistence' }
-        '^S28$' { return 'WinX' }
+        '^S28( \(replacement\))?$' { return 'WinX' }
         '^S29\.2$' { return 'Hover' }
-        '^S31$' { return 'AltTab' }
+        '^S31( \(replacement\))?$' { return 'AltTab' }
         '^S30$' { return 'Desktop' }
         '^ExplorerRestore$' { return 'ExplorerRestore' }
         '^(Replacement|WaysBack)$' { return 'ReplacementSignIn' }

@@ -137,8 +137,10 @@ function Invoke-CoexistenceStage {
     }
     if (Want 'Hover') { Invoke-Probe 'S29.2' { Invoke-ProbeHover } }
     if (Want 'Desktop') { Invoke-Probe 'S30' { Invoke-ProbeDesktop } }
-    if (Want 'WinX') { Invoke-Probe 'S28' { Invoke-ProbeWinX -Attempts $WinXAttempts } }
-    if (Want 'AltTab') { Invoke-Probe 'S31' { Invoke-ProbeAltTab } }
+    # The power menu and the switcher run only in replacement mode, where the replacement stage probes them.
+    # Beside Explorer both chords belong to Windows, so a full run skips them; -Only still asks for them.
+    if (-not $all -and (Want 'WinX')) { Invoke-Probe 'S28' { Invoke-ProbeWinX -Attempts $WinXAttempts } }
+    if (-not $all -and (Want 'AltTab')) { Invoke-Probe 'S31' { Invoke-ProbeAltTab } }
     if (Want 'TaskbarTransport') { Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Baseline } }
     if (Want 'ShowDesktop') { Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop } }
     if (Want 'FullScreen') { Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen } }
