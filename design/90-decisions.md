@@ -905,3 +905,10 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 - **Context:** The S29 injected tests qualify model/presentation behavior only. The ordinary backchannel log drops repeated values and COPYDATA payloads, and its routing excludes WM_USER/WM_APP. A one-time startup broadcast also does not establish readiness for later-created application windows.
 - **Chosen:** A separate Windows SDK `ITaskbarList3` client and opt-in bounded raw tray/notification-child capture, with Explorer/replacement/restored-Explorer comparisons documented in `docs/taskbar-backchannel-experiment.md`. Capture precedes routing and changes neither native replies nor the empty decoder. Forced calls without readiness are labeled separately from conforming clients and simulated test messages.
 - **Not established:** No native Windows experiment was available in this development environment. The existing tray transport remains a hypothesis; real progress/overlays remain unsupported/unverified. Native delivery, full data/lifetime semantics, readiness for late windows, and visible behavior must be evidenced before implementation claims. No undocumented wire layout or alternative integration is selected from silence alone.
+
+## 2026-12-13 — Cap the host's gen0 budget at 6 MB (#28)
+- **Context:** .NET sizes the youngest GC generation from the CPU's last-level cache. On hosted runners the S25.11 `hostPrivateMb` median was 54–61 MB with a 32 MB cache and 87–106 MB with a 260–480 MB cache, against a limit of 80.3 MB, so `main` passed or failed by the machine it drew. A user with such a CPU would see the same growth.
+- **Chosen:** `System.GC.Gen0MaxBudget` of 6 MB, the runtime's own concurrent workstation cap, in the host's `runtimeconfig.template.json`. A 4 MB `GCgen0size` gave 42–45 MB on eight runners with CPU unchanged. The budget thresholds are unchanged.
+- **Rejected:**
+  - Raising the budget, which would hide the growth.
+  - `DOTNET_GCgen0size`, which every program the shell launches would inherit.

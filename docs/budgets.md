@@ -29,6 +29,8 @@ The notifications worker (S24.8) is guarded rather than budgeted: `Notifications
 
 The test hook that reports status writes `status.json` every 250 ms, so the idle CPU includes that work. A released build without the hook does less.
 
+The host caps .NET's gen0 budget (`runtimeconfig.template.json`), so `hostPrivateMb` does not follow the CPU's cache size.
+
 ## Measuring
 
 On the reference machine, from a Release build:
