@@ -21,6 +21,9 @@ Stages (each runs once, in order):
 Guards: refuses to run unless the machine reports a hypervisor AND a VM manufacturer/model,
 and unless you pass -ConfirmDisposableVm. The replacement stage also needs -SnapshotTaken
 and -AllowSignOut. Sign back in yourself when the guest signs out (no password is handled).
+With -ExternalSignIn a host automation does the sign-ins instead: the script arms the replacement
+shell and returns, and the host runs -Resume after each fresh sign-in. It neither signs out nor
+registers a task, so it needs no elevation and no -AllowSignOut.
 -Abort restores the previous shell registration and removes the sign-in task.
 #>
 [CmdletBinding()]
@@ -30,6 +33,7 @@ param(
     [switch] $IncludeReplacement,
     [switch] $SnapshotTaken,
     [switch] $AllowSignOut,
+    [switch] $ExternalSignIn,
     [ValidateSet('Coexistence', 'WinX', 'AltTab', 'Hover', 'Desktop', 'ExplorerRestart', 'TaskbarTransport', 'ShowDesktop', 'FullScreen', 'Samples')]
     [string[]] $Only,
     [ValidateRange(1, 200)]
@@ -70,7 +74,7 @@ function Invoke-Guardian {
 }
 
 function Register-ResumeTask {
-    $argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Resume -ConfirmDisposableVm -InstallDirectory "{1}"' -f $PSCommandPath, $install
+    $argument = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Resume -ConfirmDisposableVm -AllowSignOut -InstallDirectory "{1}"' -f $PSCommandPath, $install
     try {
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
         $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argument
@@ -315,16 +319,19 @@ try {
     }
     if ($IncludeReplacement) {
         if (-not $SnapshotTaken) { throw 'The replacement stage needs -SnapshotTaken: take a restorable VM snapshot first.' }
-        if (-not $AllowSignOut) { throw 'The replacement stage signs the guest out twice. Pass -AllowSignOut to allow it.' }
-        if (-not (Register-ResumeTask)) { throw 'The replacement stage needs the sign-in task. Nothing was changed.' }
+        if (-not $ExternalSignIn) {
+            if (-not $AllowSignOut) { throw 'The replacement stage signs the guest out twice. Pass -AllowSignOut to allow it.' }
+            if (-not (Register-ResumeTask)) { throw 'The replacement stage needs the sign-in task. Nothing was changed.' }
+        }
     }
     $state = [pscustomobject]@{ phase = 'coexistence'; includeReplacement = [bool]$IncludeReplacement; shellBefore = ''; startedUtc = [DateTime]::UtcNow.ToString('o'); install = $install; taskbarTrace = '' }
     Save-State $state
     Invoke-CoexistenceStage
     $next = Get-NextPhase 'coexistence' ([bool]$IncludeReplacement)
     if ($next -eq 'replacement-arm') {
-        if (Start-ReplacementArm $state) { Invoke-SignOut }
-        else { Complete-Run }
+        if (-not (Start-ReplacementArm $state)) { Complete-Run }
+        elseif ($ExternalSignIn) { Write-Host 'Replacement shell registered. Sign in again, then run -Resume.' -ForegroundColor Cyan }
+        else { Invoke-SignOut }
     }
     else {
         $state.phase = 'done'; Save-State $state

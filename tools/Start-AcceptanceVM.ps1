@@ -8,18 +8,22 @@ The public prerelease is a test candidate, not a native-acceptance claim.
 .PARAMETER InstallDirectory
 New installation folder. An existing folder is reused only when its receipt and
 installed file hashes match this candidate; other contents are never overwritten.
+.PARAMETER BundlePath
+A local copy of the pinned bundle, for a VM with no network. It is checked against the same
+SHA-256 as a download.
 .PARAMETER NoLaunch
 Install and print instructions without starting the application or Notepad.
 #>
 [CmdletBinding()]
 param(
     [string] $InstallDirectory = 'C:\WindowManager',
-    [switch] $NoLaunch
+    [switch] $NoLaunch,
+    [string] $BundlePath
 )
 
 # A child scope keeps preferences, functions and variables out of the IEX caller.
 & {
-    param([string] $Destination, [bool] $SkipLaunch)
+    param([string] $Destination, [bool] $SkipLaunch, [string] $LocalBundle)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-11-07-r1/WindowManager-VM-acceptance-2026-11-07-r1.zip'
@@ -109,13 +113,16 @@ param(
             $temporary = Join-Path ([IO.Path]::GetTempPath()) ('SubZeroDev-WM-download-' + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $temporary | Out-Null
             $download = Join-Path $temporary 'candidate.zip'
-            Write-Host 'Downloading the pinned VM candidate (about 116 MB)...'
-            $originalTls = [Net.ServicePointManager]::SecurityProtocol
-            try {
-                [Net.ServicePointManager]::SecurityProtocol = $originalTls -bor [Net.SecurityProtocolType]::Tls12
-                Invoke-WebRequest -UseBasicParsing -Uri $bundleUrl -OutFile $download -TimeoutSec 600
+            if ($LocalBundle) { Copy-Item -LiteralPath $LocalBundle -Destination $download }
+            else {
+                Write-Host 'Downloading the pinned VM candidate (about 116 MB)...'
+                $originalTls = [Net.ServicePointManager]::SecurityProtocol
+                try {
+                    [Net.ServicePointManager]::SecurityProtocol = $originalTls -bor [Net.SecurityProtocolType]::Tls12
+                    Invoke-WebRequest -UseBasicParsing -Uri $bundleUrl -OutFile $download -TimeoutSec 600
+                }
+                finally { [Net.ServicePointManager]::SecurityProtocol = $originalTls }
             }
-            finally { [Net.ServicePointManager]::SecurityProtocol = $originalTls }
             Assert-Hash $download $bundleSha256
             $expanded = Join-Path $temporary 'bundle'
             Expand-Checked $download $expanded
@@ -236,4 +243,4 @@ registration only when explicitly requested, and collects an evidence ZIP.
             catch { Write-Warning "Temporary download folder retained at ${temporary}: $($_.Exception.Message)" }
         }
     }
-} $InstallDirectory ([bool] $NoLaunch)
+} $InstallDirectory ([bool] $NoLaunch) $BundlePath

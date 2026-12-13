@@ -20,11 +20,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager\Invoke-
 
 The run resumes itself after each sign-in through a scheduled task. **You sign in yourself both times**; no password is handled. Set the guest to sign in automatically if you want it fully unattended.
 
+With `-ExternalSignIn` a host automation does the sign-ins: run `-ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -ExternalSignIn`, then `-Resume -ConfirmDisposableVm` after each of two fresh sign-ins. It needs no elevation. The `WindowManager VM acceptance` workflow in [SubZeroDev.Automation.Acceptance](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance) does this on a disposable Hyper-V VM with no manual step.
+
 | Option | Meaning |
 | --- | --- |
 | `-Only Coexistence,WinX,AltTab,Hover,Desktop,TaskbarTransport,ShowDesktop,FullScreen,Samples,ExplorerRestart` | Run only those probes. |
 | `-WinXAttempts 20` | Real-mouse clicks on a Win+X entry (1-200). |
-| `-Resume` | Used by the scheduled task. Continues an interrupted run. |
+| `-Resume` | Used by the scheduled task or host automation. Continues an interrupted run. |
+| `-ExternalSignIn` | The caller does the sign-ins: no sign-out, no scheduled task. |
 | `-Abort` | Stops the host, restores the previous shell registration and removes the sign-in task. |
 | `-ReportOnly` | Rebuilds the report and ZIP from the results already on disk. |
 

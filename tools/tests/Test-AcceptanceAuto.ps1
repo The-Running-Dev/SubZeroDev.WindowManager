@@ -57,6 +57,9 @@ $orchestrator = [IO.File]::ReadAllText((Join-Path $tools 'Invoke-AcceptanceAuto.
 foreach ($name in 'TaskbarTransport', 'ShowDesktop', 'FullScreen', 'Samples') {
     Assert-True ($orchestrator -match "'$name'") "the orchestrator accepts -Only $name"
 }
+Assert-True ($orchestrator -match '(?s)if \(-not \$ExternalSignIn\) \{.{0,400}Register-ResumeTask') '-ExternalSignIn registers no sign-in task'
+Assert-True ($orchestrator -match 'elseif \(\$ExternalSignIn\)') '-ExternalSignIn does not sign the guest out'
+Assert-True ($orchestrator -match '-Resume -ConfirmDisposableVm -AllowSignOut ') 'the sign-in task keeps -AllowSignOut for the second sign-out'
 Assert-True ($orchestrator -match 'Remove-TaskbarTraceVariable') 'the orchestrator removes the taskbar trace variable'
 Assert-True ([regex]::Matches($orchestrator, 'Remove-TaskbarTraceVariable').Count -ge 4) 'the trace variable is removed on every way out'
 Pass 'the orchestrator exposes the new probes and cleans up the trace variable.'
