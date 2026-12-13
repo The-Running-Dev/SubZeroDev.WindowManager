@@ -57,6 +57,10 @@ public sealed class PowerMenuPlugin : Plugin
             await OpenMenuAsync(null, toggle, token).ConfigureAwait(false);
             return new CommandResult(null);
         });
+
+        // The first read of the shortcuts is far slower than the rest (COM and the runtime binder load), and on a
+        // slow machine an open that paid for it outran the command's time limit. Start-up does not wait for it.
+        _ = PrepareMenuAsync(ct);
         return Task.CompletedTask;
     }
 
@@ -133,13 +137,7 @@ public sealed class PowerMenuPlugin : Plugin
                 return;
             }
 
-            var entries = await Task.Run(ReadEntries, ct).ConfigureAwait(false);
-            lock (_gate)
-            {
-                _entries = entries;
-            }
-
-            ShowMenu(string.Empty);
+            await RefreshAsync(ct).ConfigureAwait(false);
             _open = true;
             var result = await _popup.OpenAsync(anchor ?? DefaultAnchor(), ct).ConfigureAwait(false);
             if (result.Error is not null)
@@ -151,6 +149,36 @@ public sealed class PowerMenuPlugin : Plugin
         {
             _work.Release();
         }
+    }
+
+    private async Task PrepareMenuAsync(CancellationToken ct)
+    {
+        await _work.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await RefreshAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Only the head start is lost: every open reads the folders again.
+            Context.Log.LogWarning("Preparing the menu failed: {Reason}", e.Message);
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    /// <summary>Reads the entries and puts them in the menu. The caller holds <c>_work</c>.</summary>
+    private async Task RefreshAsync(CancellationToken ct)
+    {
+        var entries = await Task.Run(ReadEntries, ct).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _entries = entries;
+        }
+
+        ShowMenu(string.Empty);
     }
 
     private PopupAnchor DefaultAnchor() => _buttonSurface is { } surface

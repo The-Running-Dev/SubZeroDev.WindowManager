@@ -105,6 +105,21 @@ public sealed class PowerMenuTests
     }
 
     [Fact]
+    public async Task S28_2_a_shortcut_added_after_start_up_is_in_the_menu_when_it_next_opens()
+    {
+        HostRun.RequireDesktop();
+        using var run = Start();
+        await run.WaitForAsync(KeysReady, Startup);
+
+        // The plugin prepares the menu as it starts; an open must still read the folders as they are now.
+        Shortcut(Path.Combine(run.HookDirectory, "winx", "Group2", "Added.lnk"), @"C:\Windows\System32\notepad.exe", string.Empty);
+        Interactive.PressMarked(Interactive.LeftWin, 'X');
+        var status = await run.WaitForAsync(s => Menu(s)["open"]?.GetValue<bool>() == true && Items(s).Count == 1, Reaction);
+        Assert.Equal("Added", (string?)Items(status)[0]["label"]);
+        Assert.Equal(0, await run.StopAsync());
+    }
+
+    [Fact]
     public async Task S28_2_without_winx_folders_the_menu_falls_back_to_the_built_in_tools()
     {
         HostRun.RequireDesktop();
