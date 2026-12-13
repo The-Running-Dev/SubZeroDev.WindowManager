@@ -23,7 +23,7 @@ namespace SubZeroDev.WindowManager.Host.Core;
 /// </summary>
 public sealed class PluginSupervisor : IPluginSupervisor, IAsyncDisposable
 {
-    public static readonly TimeSpan InitializeTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan InitializeTimeout = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan ShutdownDeadline = TimeSpan.FromSeconds(3);
 
     /// <summary>How long a killed process may take to signal before the supervisor moves on.</summary>

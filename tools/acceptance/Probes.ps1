@@ -46,7 +46,7 @@ function Invoke-ProbeCoexistence {
 # ------------------------------------------------------------------------------ S28 Win+X, real mouse
 
 function Invoke-ProbeWinX {
-    param([int] $Attempts = 20, [string] $Entry = 'Run', [string] $LaunchedTitle = 'Run', [string] $LaunchedClass = '#32770')
+    param([int] $Attempts = 20, [string] $Entry = 'Run')
     $gate = 'S28'
     $since = [DateTimeOffset]::UtcNow
     $outcomes = @{}
@@ -67,11 +67,11 @@ function Invoke-ProbeWinX {
             Close-OpenPopups
             continue
         }
-        $existing = @(Get-TopWindows -TitleLike $LaunchedTitle -ClassName $LaunchedClass | ForEach-Object { $_.Handle })
         $point = Get-Center $item
         Click-At -X $point.X -Y $point.Y
-        $closed = Wait-PopupClosed 2500
-        $launched = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-TopWindows -TitleLike $LaunchedTitle -ClassName $LaunchedClass | Where-Object { $existing -notcontains $_.Handle } | Select-Object -First 1 }
+        # Run is the launcher's run mode in this shell: another popup, so "closed" means the menu's own window is gone.
+        $closed = [bool](Wait-Until -TimeoutMs 2500 -PollMs 40 -Condition { -not (Get-PopupWindows | Where-Object { $_.Handle -eq $popup.Handle }) })
+        $launched = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-PopupWindows | Where-Object { $_.Handle -ne $popup.Handle -and (Find-UiaItem -Handle $_.Handle -NameLike 'Command line') } | Select-Object -First 1 }
         if (-not $closed) { $key = 'click-lost-popup-still-open' }
         elseif (-not $launched) { $key = 'popup-closed-but-nothing-launched' }
         else {
@@ -80,14 +80,13 @@ function Invoke-ProbeWinX {
         }
         $outcomes[$key] = 1 + [int]$outcomes[$key]
         if ($key -ne 'ok' -and $evidence.Count -lt 6) { $evidence += (Save-Screen "winx-$key-$i") }
-        if ($launched) { [WmAcc]::Close($launched.Handle); Start-Sleep -Milliseconds 300 }
         Close-OpenPopups
     }
     Close-OpenPopups
     $ok = [int]$outcomes['ok']
     $summary = ($outcomes.Keys | Sort-Object | ForEach-Object { '{0}={1}' -f $_, $outcomes[$_] }) -join ', '
     $verdict = Get-Verdict -Attempts $Attempts -Successes $ok -Unobservable $unobservable
-    Add-Observation $gate "winx-real-mouse-x$Attempts" $verdict "$ok of $Attempts clicks on '$Entry' launched $LaunchedTitle with focus ($summary)" $evidence
+    Add-Observation $gate "winx-real-mouse-x$Attempts" $verdict "$ok of $Attempts clicks on '$Entry' opened the run box with focus ($summary)" $evidence
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-during-winx' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
 }

@@ -120,7 +120,7 @@ These come from Explorer or processes it hosts, so in replacement mode they work
 | Quick Settings (Win+A) | Replaced by the shell's own panel: Wi-Fi, Bluetooth, airplane mode, brightness and do-not-disturb; Wi-Fi network choice and volume are not in it | The network and volume items; Settings for the rest |
 | Task View and virtual desktops (Win+Tab, Win+Ctrl+arrows) | Shell-owned desktops and overview implemented; native popup thumbnail checks remain open | Desktops item / Win+Tab; hidden desktops use cards |
 | Alt+Tab | Themed switcher implemented; real chord masking, focus and thumbnails need acceptance | Classic switcher when the plugin is unavailable |
-| Win+X menu | Implemented; repeated native mouse selection needs acceptance | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu |
+| Win+X menu | Implemented; repeated native mouse selection needs acceptance | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu. Run, Search and Desktop use the launcher and show-desktop, since Windows' own shortcuts for them need Explorer |
 | Snap layouts flyout | Degrades: Win+arrow snapping stays, the layouts flyout may not appear | — |
 
 ## Ways back to Explorer, checked on a real sign-in

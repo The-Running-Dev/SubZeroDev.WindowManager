@@ -12,6 +12,7 @@ namespace SubZeroDev.WindowManager.EndToEnd.Tests;
 public sealed class PowerMenuTests
 {
     private const string PowerMenu = "subzerodev.power-menu";
+    private const string Launcher = "subzerodev.launcher";
     private static readonly TimeSpan Startup = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Reaction = TimeSpan.FromSeconds(5);
 
@@ -130,6 +131,29 @@ public sealed class PowerMenuTests
     }
 
     // ---- Helpers ----------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}", "command")]
+    [InlineData("{2559a1f8-21d7-11d4-bdaf-00c04f60b9f0}", "query")]
+    public async Task S28_3_an_entry_that_would_ask_Explorer_opens_the_launcher_instead(string shellFolder, string focused)
+    {
+        HostRun.RequireDesktop();
+        using var run = Start();
+        var winx = Path.Combine(run.HookDirectory, "winx");
+        Shortcut(Path.Combine(winx, "Group2", "Entry.lnk"), @"C:\Windows\explorer.exe", "shell:::" + shellFolder);
+        await run.WaitForAsync(s => KeysReady(s) && PluginOf(s, Launcher)["state"]?.GetValue<string>() == "Running", Startup);
+
+        Interactive.PressMarked(Interactive.LeftWin, 'X');
+        await run.WaitForAsync(s => Menu(s)["open"]?.GetValue<bool>() == true && (string?)Menu(s)["focused"] == "entry0", Reaction);
+        Interactive.Press(Interactive.Enter);
+
+        var status = await run.WaitForAsync(s => Menu(s)["open"]?.GetValue<bool>() != true
+            && s["popups"]!.AsArray().Any(p => (string?)p!["plugin"] == Launcher && p["open"]?.GetValue<bool>() == true
+                && (string?)p["focused"] == focused), Reaction);
+        Assert.Contains(Dispatches(status), d => d.StartsWith("send launcher.open ", StringComparison.Ordinal) && d.EndsWith(" Plugin", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(run.HookDirectory, "desktop-actions.log")));
+        Assert.Equal(0, await run.StopAsync());
+    }
 
     private static HostRun Start()
     {
