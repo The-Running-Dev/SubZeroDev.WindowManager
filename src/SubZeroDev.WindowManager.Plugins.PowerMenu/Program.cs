@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using SubZeroDev.WindowManager.Protocol;
@@ -92,7 +93,18 @@ public sealed class PowerMenuPlugin : Plugin
 
         try
         {
-            Launch(entry);
+            if (ShellCommandFor(entry) is { } command)
+            {
+                var result = await Context.Commands.InvokeAsync(command.Id, command.Args?.Invoke(), ct).ConfigureAwait(false);
+                if (result.Error is { } error)
+                {
+                    throw new InvalidOperationException(error.Detail);
+                }
+            }
+            else
+            {
+                Launch(entry);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -292,12 +304,35 @@ public sealed class PowerMenuPlugin : Plugin
         Tool("Task Manager", "taskmgr.exe"),
         Tool("Settings", "ms-settings:"),
         Tool("File Explorer", "explorer.exe"),
-        Tool("Run", "rundll32.exe", "shell32.dll,#61"),
+        Tool("Run", "explorer.exe", "shell:::" + RunFolder),
     ];
 
     private static MenuEntry Tool(string title, string target, string? args = null) => new(title, target, args, null, target);
 
     // ---- Launching --------------------------------------------------------------------------------------------
+
+    private const string RunFolder = "{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}";
+    private const string SearchFolder = "{2559a1f8-21d7-11d4-bdaf-00c04f60b9f0}";
+    private const string DesktopFolder = "{3080F90D-D7AD-11D9-BD98-0000947B0257}";
+
+    /// <summary>
+    /// Windows' own Run, Search and Desktop entries ask Explorer to act (<c>explorer.exe shell:::{id}</c>). With the
+    /// shell replaced there is no Explorer to ask and nothing happens, so each runs the shell's command instead.
+    /// </summary>
+    private static (string Id, Func<JsonObject>? Args)? ShellCommandFor(MenuEntry entry)
+    {
+        if (!Path.GetFileName(entry.Target).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || entry.Args is not { } args)
+        {
+            return null;
+        }
+
+        bool Names(string folder) => args.Contains(folder, StringComparison.OrdinalIgnoreCase);
+        return Names(RunFolder) ? ("launcher.open", () => new JsonObject { ["mode"] = "run" })
+            : Names(SearchFolder) ? ("launcher.open", null)
+            : Names(DesktopFolder) ? ("host.desktop.show", null)
+            : null;
+    }
+
 
     private static void Launch(MenuEntry entry)
     {

@@ -37,7 +37,7 @@ public sealed class LauncherPlugin : Plugin
     private string? _selected;
     private int _refreshing;
 
-    protected override async Task OnStartAsync(CancellationToken ct)
+    protected override Task OnStartAsync(CancellationToken ct)
     {
         _publisher = Context.Feeds.Publisher(IndexFeed);
         _popup = Context.Popups.Get(PopupId);
@@ -45,7 +45,10 @@ public sealed class LauncherPlugin : Plugin
         Context.Commands.Register("launcher.close", CloseAsync);
         Context.Commands.Register("applications.launch", LaunchAsync);
         ShowMode("search");
-        await RefreshAsync().ConfigureAwait(false);
+
+        // Indexing takes longer than the host waits for start-up on a cold sign-in, so it runs behind it.
+        _ = RefreshAsync();
+        return Task.CompletedTask;
     }
 
     protected override ContributionInstance CreateInstance(InstanceRequest request) => new LauncherInstance(request);

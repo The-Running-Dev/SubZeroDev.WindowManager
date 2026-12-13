@@ -912,3 +912,10 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 - **Rejected:**
   - Raising the budget, which would hide the growth.
   - `DOTNET_GCgen0size`, which every program the shell launches would inherit.
+
+## 2026-12-13 — Start-up and Win+X without Explorer (#28)
+- **Context:** On a cold replacement sign-in the launcher indexed applications before answering `initialize`, timed out after 5 s four times and was marked unavailable, so the Windows key did nothing. Windows' WinX shortcuts for Run, Search and Desktop are `explorer.exe shell:::{id}`, which does nothing when Explorer is not the shell.
+- **Chosen:** The launcher indexes after it answers. The `initialize` budget is 15 s, as sign-in starts every plugin at once. PowerMenu recognises those three shortcuts and runs `launcher.open` (run or search mode) or `host.desktop.show`, the commands Win+R and Win+D use.
+- **Rejected:**
+  - `RunFileDlg` (shell32 ordinal 61), undocumented and a second run box beside the one Win+R opens.
+  - Rewriting the user's shortcuts.
