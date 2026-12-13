@@ -1,18 +1,18 @@
 {
-  "releaseTag": "acceptance-vm-2026-12-13-r1",
-  "artifact": "WindowManager-VM-acceptance-2026-12-13-r1.zip",
-  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-13-r1/WindowManager-VM-acceptance-2026-12-13-r1.zip",
-  "sha256": "f2853758a316178379dd6f770264b78300b04060ab0b6d60ab985b9b5061e3a4",
-  "bytes": 114799295,
-  "ciRun": "49095581914",
-  "ciBuildCommit": "e3f0f12893552f8fa15130d628acdfa535013d2b",
-  "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/52",
-  "sourceHeadCommit": "e3797de0e6054a802a42de0cb45ea900e7550e2d",
+  "releaseTag": "acceptance-vm-2026-12-13-r2",
+  "artifact": "WindowManager-VM-acceptance-2026-12-13-r2.zip",
+  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-13-r2/WindowManager-VM-acceptance-2026-12-13-r2.zip",
+  "sha256": "c56eab5b00e88021c0c45c4f107a9f30d8cd0a2e3af169aed4197dbd7ad35f56",
+  "bytes": 114799495,
+  "ciRun": "49104843415",
+  "ciBuildCommit": "d9d821ffe5107eb7e2eea7b6ea52fdfbde4ab767",
+  "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/55",
+  "sourceHeadCommit": "1db3b41b3380868c5de6f1253cfe45c802cbe8ca",
   "appArchive": {
-    "file": "SubZeroDev.WindowManager-0.1.0-ci.40-win-x64.zip",
-    "bytes": 115919865,
-    "sha256": "0ca26e01e16a3127447bdd14ed2c0033d97fb349fc3ec6859addf36f612ba9ee"
+    "file": "SubZeroDev.WindowManager-0.1.0-ci.44-win-x64.zip",
+    "bytes": 115919767,
+    "sha256": "08c50955a91d9ec9330421a12dbb2e832da2ebb047ad3f34b240494dbf1f35f7"
   },
   "purpose": "Public disposable-VM bootstrap bundle with the scripted acceptance suite; native acceptance remains open",
-  "bootstrapRevision": "acceptance-vm-2026-12-13-r1"
+  "bootstrapRevision": "acceptance-vm-2026-12-13-r2"
 }
