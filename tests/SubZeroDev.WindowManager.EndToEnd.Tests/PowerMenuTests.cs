@@ -138,7 +138,8 @@ public sealed class PowerMenuTests
     public async Task S28_3_an_entry_that_would_ask_Explorer_opens_the_launcher_instead(string shellFolder, string focused)
     {
         HostRun.RequireDesktop();
-        using var run = Start();
+        // A plugin starts only for what the layout holds, so the launcher needs its button too.
+        using var run = Start((Guid.NewGuid(), Launcher, "launcher"));
         var winx = Path.Combine(run.HookDirectory, "winx");
         Shortcut(Path.Combine(winx, "Group2", "Entry.lnk"), @"C:\Windows\explorer.exe", "shell:::" + shellFolder);
         await run.WaitForAsync(s => KeysReady(s) && PluginOf(s, Launcher)["state"]?.GetValue<string>() == "Running", Startup);
@@ -155,10 +156,10 @@ public sealed class PowerMenuTests
         Assert.Equal(0, await run.StopAsync());
     }
 
-    private static HostRun Start()
+    private static HostRun Start(params (Guid Id, string Plugin, string Contribution)[] beside)
     {
         var run = HostRun.Create();
-        run.WriteDefaultLayout((Guid.NewGuid(), PowerMenu, "menu"));
+        run.WriteDefaultLayout([(Guid.NewGuid(), PowerMenu, "menu"), .. beside]);
         run.Start(HostRun.HostExe, "--mode", "replacement");
         return run;
     }
