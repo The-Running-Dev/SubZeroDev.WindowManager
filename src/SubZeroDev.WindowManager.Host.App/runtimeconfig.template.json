@@ -1,0 +1,5 @@
+{
+  "configProperties": {
+    "System.GC.Gen0MaxBudget": 6291456
+  }
+}
