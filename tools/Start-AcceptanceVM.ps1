@@ -26,11 +26,11 @@ param(
     param([string] $Destination, [bool] $SkipLaunch, [string] $LocalBundle)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-13-r4/WindowManager-VM-acceptance-2026-12-13-r4.zip'
-    $bundleSha256 = '375f432b28bd189e9cdf161ca27b003e9ee599d4b038aa42fb97ada952bf6092'
-    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.50-win-x64.zip'
-    $appSha256 = '416e5c7d039cd83ecf5f5a43dd340b4dbbd4c016c8051e27be93fd1e2b84c26e'
-    $buildCommit = 'b1ac6974601fb543d24350d7dc3d41cdebcd8982'
+    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-15-r5/WindowManager-VM-acceptance-2026-12-15-r5.zip'
+    $bundleSha256 = '037a2a9ee7c74612ae1142f56ac76e93a4f09c8fc1be07a9b028a3e9b2479742'
+    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.53-win-x64.zip'
+    $appSha256 = 'a14d4573c8d2702a3640caf22443d33642926491da95b90d2885ac20fba0d66d'
+    $buildCommit = 'df75001c158a3b88c96863babd4acfc5e3219284'
     $temporary = $null
     $stage = $null
 

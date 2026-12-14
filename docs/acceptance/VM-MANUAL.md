@@ -14,7 +14,7 @@ that can be restored from outside the guest. Open 64-bit Windows PowerShell:
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $setup = Join-Path $env:TEMP 'Start-AcceptanceVM.ps1'
-Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-13-r4/tools/Start-AcceptanceVM.ps1' -OutFile $setup
+Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-15-r5/tools/Start-AcceptanceVM.ps1' -OutFile $setup
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup
 ```
 
@@ -22,7 +22,7 @@ This downloads and verifies the candidate, starts it alongside Explorer, and
 opens instructions. The script is saved locally so an error stays visible. It
 does not change the machine's execution policy, stop Explorer or sign out.
 Earlier scripts (`vm-acceptance-2026-11-05` and the `r2` revision) are superseded;
-use the `acceptance-vm-2026-12-13-r4` URL above.
+use the `acceptance-vm-2026-12-15-r5` URL above.
 
 Open the installed checklist and capture baseline information:
 
