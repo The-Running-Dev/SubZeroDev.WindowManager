@@ -11,7 +11,7 @@ namespace SubZeroDev.WindowManager.Guardian;
 
 /// <summary>
 /// The process the user starts. It recovers a stale journal, starts the host, pings it on a private pipe,
-/// kills it when it stops answering for 30 s, reverts its desktop changes when it dies, and restarts it
+/// kills it when it stops answering for 30 s (90 s before its first answer), reverts its desktop changes when it dies, and restarts it
 /// within the restart budget. <c>--attach &lt;hostPid&gt;</c> watches an already running host (the host
 /// relaunches a guardian that died); <c>--recover-only</c> runs the stale-journal procedure and exits.
 /// </summary>
@@ -30,7 +30,6 @@ public static partial class Program
     public const string HostExeName = "SubZeroDev.WindowManager.Host.exe";
 
     private static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan HangLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan[] Backoffs = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)];
@@ -216,6 +215,7 @@ public static partial class Program
             var budget = new Budget(LoadPolicy());
             while (true)
             {
+                var starting = host is null;
                 if (host is null)
                 {
                     host = StartHost(pipeName);
@@ -228,7 +228,7 @@ public static partial class Program
 
                 _hostPid = host.Id;
                 SetState("watching");
-                var hung = await WatchAsync(host, pipeName);
+                var hung = await WatchAsync(host, pipeName, starting);
                 int exitCode;
                 using (host)
                 {
@@ -276,17 +276,17 @@ public static partial class Program
         }
 
         /// <summary>
-        /// Pings the host every 5 s; returns true when it went 30 s without answering and was killed. Silence is
-        /// counted a tick (at most 2 s) at a time, so a machine waking from sleep does not count the sleep as a hang.
+        /// Pings the host every 5 s; returns true when it went too long without answering and was killed
+        /// (<see cref="PingSilence"/>).
         /// </summary>
-        private async Task<bool> WatchAsync(Process host, string pipeName)
+        private async Task<bool> WatchAsync(Process host, string pipeName, bool starting)
         {
             using var stop = new CancellationTokenSource();
             long replies = 0;
             var pinging = PingAsync(pipeName, () => Interlocked.Increment(ref replies), stop.Token);
             var hung = false;
             var seen = 0L;
-            var silent = TimeSpan.Zero;
+            var silence = new PingSilence(starting);
             var clock = Stopwatch.StartNew();
             while (!host.HasExited)
             {
@@ -301,18 +301,12 @@ public static partial class Program
 
                 var elapsed = clock.Elapsed;
                 clock.Restart();
-                var answered = Interlocked.Read(ref replies);
-                if (answered != seen)
+                var count = Interlocked.Read(ref replies);
+                var answered = count != seen;
+                seen = count;
+                if (silence.IsHung(elapsed, answered) && !host.HasExited)
                 {
-                    seen = answered;
-                    silent = TimeSpan.Zero;
-                    continue;
-                }
-
-                silent += elapsed < Tick * 2 ? elapsed : Tick * 2;
-                if (!host.HasExited && silent > HangLimit)
-                {
-                    Log($"Host {host.Id} has not answered for {HangLimit.TotalSeconds:0} s; killing it.");
+                    Log($"Host {host.Id} has not answered for {silence.Limit.TotalSeconds:0} s; killing it.");
                     hung = true;
                     try
                     {
