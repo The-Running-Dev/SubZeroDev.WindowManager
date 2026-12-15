@@ -10,8 +10,10 @@ internal sealed class TaskbarTrace : IDisposable
     internal const string Variable = "SUBZERODEV_WM_TASKBAR_TRACE";
     internal const int MaximumEvents = 2048;
     internal const int MaximumPayload = 256;
+    internal const int MaximumDistinctOther = 256;
     private readonly Channel<object> _events = Channel.CreateBounded<object>(MaximumEvents + 4);
     private readonly Task _writer;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> _otherSeen = new();
     private int _seen;
     private int _disposed;
 
@@ -94,8 +96,22 @@ internal sealed class TaskbarTrace : IDisposable
     });
 
     // Called on the tray thread. A repeated message is a separate sample, unlike the ordinary warning log.
-    internal bool Reserve(uint message) => Volatile.Read(ref _disposed) == 0 && Eligible(message) &&
-        Interlocked.Increment(ref _seen) <= MaximumEvents;
+    // A message outside the eligible set is recorded once per distinct id (no repeats, no payload), so the trace shows
+    // whether any other id reaches the window at all (r9: a conforming client's overlay calls produced no eligible message).
+    internal bool Reserve(uint message)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return false;
+        }
+
+        if (Eligible(message))
+        {
+            return Interlocked.Increment(ref _seen) <= MaximumEvents;
+        }
+
+        return _otherSeen.Count < MaximumDistinctOther && _otherSeen.TryAdd(message, 0);
+    }
 
     internal void Record(nint window, uint message, nuint wParam, nint lParam,
         nuint? kind = null, uint? size = null, ReadOnlySpan<byte> payload = default, string? payloadError = null)

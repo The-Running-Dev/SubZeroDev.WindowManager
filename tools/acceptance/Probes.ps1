@@ -10,6 +10,13 @@ function Get-HostWindows { param([switch] $IncludeHidden)
     return @(Get-TopWindows -ProcessId $ids -IncludeHidden:$IncludeHidden)
 }
 
+function Format-HostWindowList {
+    param([switch] $IncludeHidden)
+    $list = @(Get-HostWindows -IncludeHidden:$IncludeHidden | ForEach-Object { '0x{0:X} {1} "{2}" {3}x{4}@{5},{6}{7}' -f $_.Handle, $_.ClassName, $_.Title, ($_.Right - $_.Left), ($_.Bottom - $_.Top), $_.Left, $_.Top, $(if ($_.Visible) { '' } else { ' hidden' }) })
+    if (-not $list.Count) { return '(none)' }
+    return ($list -join '; ')
+}
+
 function Get-PopupWindows { @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager popup*' }) }
 
 function Wait-PopupOpen { param([int] $TimeoutMs = 3000) Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { Get-PopupWindows | Select-Object -First 1 } }
@@ -134,6 +141,12 @@ function Invoke-ProbeAltTab {
             }
         }
         $overlayMs = if ($overlay) { [int]$overlayClock.ElapsedMilliseconds } else { -1 }
+        $missDetail = ''
+        if (-not $overlay) {
+            # Keep what the host windows looked like at the miss: the r9 first sequence found no overlay and left nothing to explain it.
+            $missDetail = ' missed: host windows now [{0}], before [{1}]' -f (Format-HostWindowList -IncludeHidden), (@($beforeHost | ForEach-Object { '0x{0:X}' -f $_ }) -join ',')
+            if ($evidence.Count -lt 6) { $evidence += (Save-Screen "alttab-overlay-missed-$i") }
+        }
         Send-KeyUp ALT
         $landed = Wait-Until -TimeoutMs 2500 -PollMs 50 -Condition { [WmAcc]::Foreground() -eq $expected.Handle }
         if ($landed) { $okFocus++ } else {
@@ -144,7 +157,7 @@ function Invoke-ProbeAltTab {
         Start-Sleep -Milliseconds 350
         $target = if ($byHandle.ContainsKey([WmAcc]::Foreground())) { $byHandle[[WmAcc]::Foreground()] } else { $expected }
         $inMenu = Test-InMenuMode $target
-        $iterations += ('#{0} steps={1} overlayMs={2} landed={3} foreground="{4}" guiFlags=0x{5:X}' -f $i, $steps, $overlayMs, [bool]$landed, $target.Title, [WmAcc]::GuiFlags([uint32]$target.ThreadId))
+        $iterations += ('#{0} steps={1} overlayMs={2} landed={3} foreground="{4}" guiFlags=0x{5:X}{6}' -f $i, $steps, $overlayMs, [bool]$landed, $target.Title, [WmAcc]::GuiFlags([uint32]$target.ThreadId), $missDetail)
         if ($inMenu) { $menuOpened++; Send-KeyTap ESC; Start-Sleep -Milliseconds 200 } else { $okMenu++ }
         # MRU follows what the foreground really was, so one wrong step does not poison the rest.
         $now = $byHandle[[WmAcc]::Foreground()]

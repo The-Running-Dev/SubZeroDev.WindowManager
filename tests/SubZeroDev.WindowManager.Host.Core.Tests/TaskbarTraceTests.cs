@@ -47,6 +47,19 @@ public sealed class TaskbarTraceTests
     }
 
     [Fact]
+    public void Ineligible_messages_are_reserved_once_per_distinct_id_and_never_count_as_drops()
+    {
+        using var trace = new TaskbarTrace(new StringWriter(), "test-scoped", _ => { });
+        Assert.True(trace.Reserve(0x0113));
+        Assert.False(trace.Reserve(0x0113));
+        Assert.True(trace.Reserve(0x0200));
+        for (var i = 0; i < TaskbarTrace.MaximumEvents + 5; i++)
+        {
+            Assert.Equal(i < TaskbarTrace.MaximumEvents, trace.Reserve(0x004A));
+        }
+    }
+
+    [Fact]
     public void Recording_copies_payload_and_never_decodes_any_native_format()
     {
         var output = new StringWriter();
