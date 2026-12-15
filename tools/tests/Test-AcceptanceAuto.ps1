@@ -293,6 +293,11 @@ Assert-True (-not (Test-LayoutPlacesPlugin -LayoutJson $shellLayout -Plugin 'sub
 Assert-True (-not (Test-LayoutPlacesPlugin -LayoutJson 'not json' -Plugin 'x')) 'unreadable layout text places nothing'
 Pass 'Test-LayoutPlacesPlugin reads what the layouts place.'
 
+$candidates = @(Get-ShippedLayoutCandidates -Install 'C:\Install' -FileName 'subzerodev.shell.json')
+Assert-Equal $candidates[0] 'C:\Install\host\content\layouts\subzerodev.shell.json' 'the packaged layout path comes first'
+Assert-Equal $candidates[1] 'C:\Install\content\layouts\subzerodev.shell.json' 'the source-checkout layout path is the second choice'
+Pass 'Get-ShippedLayoutCandidates names the packaged and the checkout layout paths.'
+
 function New-Win($Handle, $Left, $Top, $Right, $Bottom) { [pscustomobject]@{ Handle = $Handle; Left = $Left; Top = $Top; Right = $Right; Bottom = $Bottom; Visible = $true } }
 # The r6 geometry: three 520x340 fixtures, A raised just before B; B's title centre lies inside A.
 $wa = New-Win 1 80 100 600 440; $wb = New-Win 2 260 160 780 500; $wc = New-Win 3 440 220 960 560

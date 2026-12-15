@@ -274,6 +274,15 @@ function Test-LayoutPlacesPlugin {
     return $false
 }
 
+# Where a shipped layout file can be: the packaged zip keeps it under host\content\layouts, a source checkout under content\layouts.
+function Get-ShippedLayoutCandidates {
+    param([Parameter(Mandatory)][string] $Install, [Parameter(Mandatory)][string] $FileName)
+    return @(
+        (Join-Path $Install ('host\content\layouts\' + $FileName)),
+        (Join-Path $Install ('content\layouts\' + $FileName))
+    )
+}
+
 # A point on a window's title bar that nothing above it covers, so a click there raises that window. Windows are the
 # EnumWindows list (top to bottom) with Handle, Left, Top, Right, Bottom and Visible; returns $null when the whole title strip is covered.
 function Get-ClickablePoint {
