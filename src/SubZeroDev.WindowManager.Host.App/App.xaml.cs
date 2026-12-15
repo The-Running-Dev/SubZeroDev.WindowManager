@@ -240,7 +240,7 @@ public sealed partial class App : Application
             feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
             feeds.PublishHost(DoNotDisturbFeed.FeedId, DoNotDisturbFeed.Snapshot(false));
 
-            // S29's tray-window transport is a hypothesis: the default decoder produces no native badges.
+            // S29: the host's Shell_TrayWnd names a taskband window (TaskbandHWND) that ITaskbarList3 clients post to; the default decoder reads those messages. Not yet confirmed on the VM.
             var model = windows.Model;
             _taskbar = new TaskbarBackchannel(_trayHost,
                 handle => model.ResolveHandle(handle) is { Value.Managed: { } managed } ? managed.Key : null,
