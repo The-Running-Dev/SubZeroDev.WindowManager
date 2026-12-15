@@ -116,13 +116,14 @@ function Invoke-ProbeAltTab {
     Start-Sleep -Milliseconds 300
     Add-Observation $gate 'menu-mode-detector-works' $(if ($control) { 'Pass' } else { 'Inconclusive' }) $(if ($control) { 'a lone Alt tap put the fixture into menu mode, so the detector can see it' } else { 'a lone Alt tap did not reach menu mode; the menu-closed checks below are not trustworthy' })
 
-    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $overlayColours = @()
+    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $overlayColours = @(); $iterations = @()
     for ($i = 1; $i -le $Commits; $i++) {
         $steps = 1 + ($i % 2)           # one Tab, then two Tabs, alternating
         $expected = $mru[$steps]
         $beforeHost = @(Get-HostWindows | ForEach-Object { $_.Handle })
         Send-KeyDown ALT; Start-Sleep -Milliseconds 60
         for ($s = 0; $s -lt $steps; $s++) { Send-KeyTap TAB 25; Start-Sleep -Milliseconds 120 }
+        $overlayClock = [Diagnostics.Stopwatch]::StartNew()
         $overlay = Wait-Until -TimeoutMs 1500 -PollMs 40 -Condition { Get-HostWindows | Where-Object { $beforeHost -notcontains $_.Handle -and ($_.Right - $_.Left) -gt 100 } | Select-Object -First 1 }
         if ($overlay) {
             $overlaySeen++
@@ -132,6 +133,7 @@ function Invoke-ProbeAltTab {
                 $overlayColours += (Get-RegionColourCount $overlay.Left $overlay.Top $overlay.Right $overlay.Bottom)
             }
         }
+        $overlayMs = if ($overlay) { [int]$overlayClock.ElapsedMilliseconds } else { -1 }
         Send-KeyUp ALT
         $landed = Wait-Until -TimeoutMs 2500 -PollMs 50 -Condition { [WmAcc]::Foreground() -eq $expected.Handle }
         if ($landed) { $okFocus++ } else {
@@ -141,15 +143,17 @@ function Invoke-ProbeAltTab {
         }
         Start-Sleep -Milliseconds 350
         $target = if ($byHandle.ContainsKey([WmAcc]::Foreground())) { $byHandle[[WmAcc]::Foreground()] } else { $expected }
-        if (Test-InMenuMode $target) { $menuOpened++; Send-KeyTap ESC; Start-Sleep -Milliseconds 200 } else { $okMenu++ }
+        $inMenu = Test-InMenuMode $target
+        $iterations += ('#{0} steps={1} overlayMs={2} landed={3} foreground="{4}" guiFlags=0x{5:X}' -f $i, $steps, $overlayMs, [bool]$landed, $target.Title, [WmAcc]::GuiFlags([uint32]$target.ThreadId))
+        if ($inMenu) { $menuOpened++; Send-KeyTap ESC; Start-Sleep -Milliseconds 200 } else { $okMenu++ }
         # MRU follows what the foreground really was, so one wrong step does not poison the rest.
         $now = $byHandle[[WmAcc]::Foreground()]
         if ($now) { $mru.Remove($now); $mru.Insert(0, $now) }
     }
     Add-Observation $gate "commit-lands-on-expected-window-x$Commits" (Get-Verdict -Attempts $Commits -Successes $okFocus) ("$okFocus of $Commits Alt+Tab commits ended on the expected window" + $(if ($orderMismatch.Count) { '. ' + ($orderMismatch -join '; ') } else { '' })) $evidence
-    Add-Observation $gate 'overlay-appears' (Get-Verdict -Attempts $Commits -Successes $overlaySeen) "a new host window was visible during $overlaySeen of $Commits sequences"
+    Add-Observation $gate 'overlay-appears' (Get-Verdict -Attempts $Commits -Successes $overlaySeen) "a new host window was visible during $overlaySeen of $Commits sequences. Per iteration: $($iterations -join ' | ')"
     $menuVerdict = if (-not $control) { 'Inconclusive' } else { Get-Verdict -Attempts $Commits -Successes $okMenu }
-    Add-Observation $gate 'alt-release-leaves-menu-bar-closed' $menuVerdict "foreground app was in menu mode after $menuOpened of $Commits Alt releases (0xE8 mask)"
+    Add-Observation $gate 'alt-release-leaves-menu-bar-closed' $menuVerdict "foreground app was in menu mode after $menuOpened of $Commits Alt releases (0xE8 mask). Per iteration: $($iterations -join ' | ')"
     $colourText = if ($overlayColours.Count) { ' distinct colours sampled in the overlay: ' + ($overlayColours -join ', ') } else { ' no overlay was captured' }
     Add-Observation $gate 'live-thumbnails' Inconclusive ("a person must confirm the thumbnails in the screenshots show the windows' contents;" + $colourText) $evidence
 

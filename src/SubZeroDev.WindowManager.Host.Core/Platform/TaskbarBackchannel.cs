@@ -13,6 +13,13 @@ public interface ITaskbarBackchannel : IDisposable
     /// <summary>Broadcasts <c>TaskbarButtonCreated</c>, so running applications set their badges again.</summary>
     void BroadcastButtonCreated();
 
+    /// <summary>
+    /// Sends <c>TaskbarButtonCreated</c> to one window, as Explorer does when that window's taskbar button appears.
+    /// The broadcast reaches only the windows that exist at start-up; a window opened later never learns the button
+    /// exists, and its <c>ITaskbarList::HrInit</c> fails.
+    /// </summary>
+    void NotifyButtonCreated(nint window);
+
     /// <summary>Stops listening; messages that arrive afterwards are dropped.</summary>
     void Stop();
 }

@@ -444,7 +444,8 @@ public sealed class ContributionView
 
                 if (!_hovers.TryGetValue(built, out var controller))
                 {
-                    controller = new HoverPopupController(built, openHover, () => scope.ItemKey);
+                    controller = new HoverPopupController(built, openHover, () => scope.ItemKey,
+                        (level, line) => _services.Log?.Write(level, "surfaces", line));
                     _hovers[built] = controller;
                 }
 
