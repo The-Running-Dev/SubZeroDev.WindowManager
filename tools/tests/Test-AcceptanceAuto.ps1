@@ -260,4 +260,10 @@ Assert-True ($report -match 'Machine: Test VM') 'report lists the facts'
 Assert-True ($report -notmatch '\| S31 \| Pass \|') 'no false pass'
 Pass 'Get-AcceptanceReport reports honest per-gate verdicts and the manual items.'
 
+Assert-Equal (Get-FixtureFailureReason -ExitCode 1 -HiddenWindows 0 -ErrorText "boom`r`n  at line") 'its process exited with 1; stderr: boom at line' 'exited fixture'
+Assert-Equal (Get-FixtureFailureReason -ExitCode $null -HiddenWindows 1 -ErrorText '') 'its window exists but stayed hidden' 'hidden fixture'
+Assert-Equal (Get-FixtureFailureReason -ExitCode $null -HiddenWindows 0 -ErrorText $null) 'its process was still running with no window' 'slow fixture'
+Assert-Equal (Get-FixtureFailureReason -ExitCode 0 -HiddenWindows 0 -ErrorText ('x' * 400)).Length ('its process exited with 0; stderr: '.Length + 300) 'long stderr is cut'
+Pass 'Get-FixtureFailureReason says why a fixture window never appeared.'
+
 Write-Host 'All scripted-acceptance checks passed.'

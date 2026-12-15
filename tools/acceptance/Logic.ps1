@@ -89,6 +89,18 @@ function Get-GateVerdict {
     return 'Skipped'
 }
 
+# Why a fixture window never showed up, from what is left of its process.
+function Get-FixtureFailureReason {
+    param($ExitCode, [int] $HiddenWindows, [string] $ErrorText)
+    $reason = if ($null -ne $ExitCode) { "its process exited with $ExitCode" }
+        elseif ($HiddenWindows) { 'its window exists but stayed hidden' }
+        else { 'its process was still running with no window' }
+    $text = ([string]$ErrorText -replace '\s+', ' ').Trim()
+    if ($text.Length -gt 300) { $text = $text.Substring(0, 300) }
+    if ($text) { $reason += "; stderr: $text" }
+    return $reason
+}
+
 # Markdown summary of the observations, followed by the items no script can settle.
 function Get-AcceptanceReport {
     param([object[]] $Records, [string[]] $StillManual, [hashtable] $Facts)

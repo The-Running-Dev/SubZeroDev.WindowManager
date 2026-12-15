@@ -398,9 +398,10 @@ function Stop-WindowManager {
 
 # A WinForms window in its own process (Windows PowerShell 5.1: the classic native HMENU menu bar, so Alt puts it in real menu mode).
 function Start-FixtureWindow {
-    param([Parameter(Mandatory)][string] $Title, [string] $Colour = 'LightSteelBlue', [int] $X = 120, [int] $Y = 120, [switch] $FullScreen)
+    param([Parameter(Mandatory)][string] $Title, [string] $Colour = 'LightSteelBlue', [int] $X = 120, [int] $Y = 120, [switch] $FullScreen, [int] $ReadyTimeoutMs = 60000)
     $fullScreenLines = if ($FullScreen) { '$f.FormBorderStyle = ''None''; $f.StartPosition = ''Manual''; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.Menu = $null' } else { '' }
     $script = @"
+`$ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 `$f = New-Object Windows.Forms.Form
 `$f.Text = '$Title'; `$f.Width = 520; `$f.Height = 340; `$f.StartPosition = 'Manual'; `$f.Location = New-Object Drawing.Point($X, $Y)
@@ -413,11 +414,30 @@ $fullScreenLines
 [Windows.Forms.Application]::Run(`$f)
 "@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded) -PassThru -WindowStyle Hidden
+    # CreateNoWindow, not Start-Process -WindowStyle Hidden: that hands the child a "start hidden" hint which
+    # Windows can apply to the first window the child shows, and that window is the fixture.
+    $start = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -STA -EncodedCommand ' + $encoded))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardError = $true
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($start)
+    $errorText = $process.StandardError.ReadToEndAsync()
     [void]$script:Acc.Fixtures.Add($process)
-    $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -TitleLike $Title | Select-Object -First 1 }
-    if (-not $window) { throw "Fixture window '$Title' did not appear." }
-    return $window
+    # A freshly started VM can need well over 15 s to start Windows PowerShell; stop early if it exits.
+    [void](Wait-Until -TimeoutMs $ReadyTimeoutMs -PollMs 100 -Condition { $process.HasExited -or (Get-TopWindows -TitleLike $Title | Select-Object -First 1) })
+    $window = Get-TopWindows -TitleLike $Title | Select-Object -First 1
+    if ($window) {
+        Write-Host ('fixture {0} appeared after {1} ms' -f $Title, $clock.ElapsedMilliseconds)
+        return $window
+    }
+    $waited = $clock.ElapsedMilliseconds
+    $hidden = @(Get-TopWindows -ProcessId $process.Id -IncludeHidden | Where-Object { $_.Title -eq $Title }).Count
+    $exitCode = $null
+    if ($process.HasExited) { $exitCode = $process.ExitCode }
+    else { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    $stderr = if ($errorText.Wait(5000)) { $errorText.Result } else { '' }
+    throw ("Fixture window '$Title' did not appear after $waited ms: " + (Get-FixtureFailureReason -ExitCode $exitCode -HiddenWindows $hidden -ErrorText $stderr))
 }
 
 function Stop-Fixtures {
