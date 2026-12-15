@@ -177,11 +177,22 @@ function Invoke-ProbeAltTab {
 # else the shipped layout (the shell layout in replacement mode, the default one beside Explorer).
 function Test-ActiveLayoutPlaces {
     param([string] $Plugin)
+    $name = if ($script:Acc.GateSuffix -like '*replacement*') { 'subzerodev.shell.json' } else { 'subzerodev.default.json' }
     $user = Join-Path $script:Acc.DataRoot 'layouts\subzerodev.default.json'
-    $shipped = Join-Path $script:Acc.Install ('content\layouts\' + $(if ($script:Acc.GateSuffix -like '*replacement*') { 'subzerodev.shell.json' } else { 'subzerodev.default.json' }))
-    foreach ($path in @($user, $shipped)) {
-        if (Test-Path -LiteralPath $path) { return (Test-LayoutPlacesPlugin -LayoutJson ([IO.File]::ReadAllText($path)) -Plugin $Plugin) }
+    $candidates = @($user) + @(Get-ShippedLayoutCandidates -Install $script:Acc.Install -FileName $name)
+    foreach ($path in $candidates) {
+        if (Test-Path -LiteralPath $path) {
+            Write-Host ('active layout read from {0}' -f $path)
+            return (Test-LayoutPlacesPlugin -LayoutJson ([IO.File]::ReadAllText($path)) -Plugin $Plugin)
+        }
     }
+    # The package keeps the layouts under host\content\layouts, a source checkout under content\layouts; look for the file as a last resort.
+    $found = @(Get-ChildItem -LiteralPath $script:Acc.Install -Recurse -Filter $name -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($found.Count) {
+        Write-Host ('active layout found at {0}' -f $found[0].FullName)
+        return (Test-LayoutPlacesPlugin -LayoutJson ([IO.File]::ReadAllText($found[0].FullName)) -Plugin $Plugin)
+    }
+    Write-Host ('active layout not found: tried {0}' -f ($candidates -join '; '))
     return $true
 }
 
@@ -447,7 +458,7 @@ function Invoke-ProbeTaskbarTransport {
     try {
         $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -ProcessId @([uint32]$process.Id) | Select-Object -First 1 }
         $ready = Wait-Until -TimeoutMs 20000 -PollMs 250 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).Readiness }
-        if (-not $ready -and $window -and (Set-ForegroundByClick $window)) { Send-KeyTap F6; $forced = $true }
+        if (-not $ready -and $window) { [WmAcc]::PostKey($window.Handle, 0x75); $forced = $true }
         [void](Wait-Until -TimeoutMs 50000 -PollMs 500 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).SequencesEnded -ge 1 })
     }
     finally {

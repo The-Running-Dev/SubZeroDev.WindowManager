@@ -125,6 +125,7 @@ public static class WmAcc
         return GetGUIThreadInfo(thread, ref info) ? info.flags : 0xFFFFFFFF;
     }
 
+    public static void PostKey(long handle, int vk) { PostMessage(new IntPtr(handle), 0x0100, new IntPtr(vk), IntPtr.Zero); PostMessage(new IntPtr(handle), 0x0101, new IntPtr(vk), IntPtr.Zero); }
     public static void Close(long handle) { PostMessage(new IntPtr(handle), 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static void Restore(long handle) { ShowWindow(new IntPtr(handle), 9); }
 
@@ -416,28 +417,33 @@ $fullScreenLines
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
     # CreateNoWindow, not Start-Process -WindowStyle Hidden: that hands the child a "start hidden" hint which
     # Windows can apply to the first window the child shows, and that window is the fixture.
-    $start = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -STA -EncodedCommand ' + $encoded))
-    $start.UseShellExecute = $false
-    $start.CreateNoWindow = $true
-    $start.RedirectStandardError = $true
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $process = [Diagnostics.Process]::Start($start)
-    $errorText = $process.StandardError.ReadToEndAsync()
-    [void]$script:Acc.Fixtures.Add($process)
-    # A freshly started VM can need well over 15 s to start Windows PowerShell; stop early if it exits.
-    [void](Wait-Until -TimeoutMs $ReadyTimeoutMs -PollMs 100 -Condition { $process.HasExited -or (Get-TopWindows -TitleLike $Title | Select-Object -First 1) })
-    $window = Get-TopWindows -TitleLike $Title | Select-Object -First 1
-    if ($window) {
-        Write-Host ('fixture {0} appeared after {1} ms' -f $Title, $clock.ElapsedMilliseconds)
-        return $window
+    # A launch that stalls (the process runs but never shows a window) is retried once; an exit or a hidden window is not.
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $start = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -STA -EncodedCommand ' + $encoded))
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardError = $true
+        $process = [Diagnostics.Process]::Start($start)
+        $errorText = $process.StandardError.ReadToEndAsync()
+        [void]$script:Acc.Fixtures.Add($process)
+        # A freshly started VM can need well over 15 s to start Windows PowerShell; stop early if it exits.
+        [void](Wait-Until -TimeoutMs $ReadyTimeoutMs -PollMs 100 -Condition { $process.HasExited -or (Get-TopWindows -TitleLike $Title | Select-Object -First 1) })
+        $window = Get-TopWindows -TitleLike $Title | Select-Object -First 1
+        if ($window) {
+            Write-Host ('fixture {0} appeared after {1} ms (attempt {2})' -f $Title, $clock.ElapsedMilliseconds, $attempt)
+            return $window
+        }
+        $waited = $clock.ElapsedMilliseconds
+        $hidden = @(Get-TopWindows -ProcessId $process.Id -IncludeHidden | Where-Object { $_.Title -eq $Title }).Count
+        $exitCode = $null
+        if ($process.HasExited) { $exitCode = $process.ExitCode }
+        else { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        $stalled = ($null -eq $exitCode) -and $hidden -eq 0
+        if ($attempt -lt 2 -and $stalled) { Write-Host ('fixture {0} did not appear after {1} ms; starting it once more' -f $Title, $waited); continue }
+        $stderr = if ($errorText.Wait(5000)) { $errorText.Result } else { '' }
+        throw ("Fixture window '$Title' did not appear after $waited ms (attempt $attempt): " + (Get-FixtureFailureReason -ExitCode $exitCode -HiddenWindows $hidden -ErrorText $stderr))
     }
-    $waited = $clock.ElapsedMilliseconds
-    $hidden = @(Get-TopWindows -ProcessId $process.Id -IncludeHidden | Where-Object { $_.Title -eq $Title }).Count
-    $exitCode = $null
-    if ($process.HasExited) { $exitCode = $process.ExitCode }
-    else { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    $stderr = if ($errorText.Wait(5000)) { $errorText.Result } else { '' }
-    throw ("Fixture window '$Title' did not appear after $waited ms: " + (Get-FixtureFailureReason -ExitCode $exitCode -HiddenWindows $hidden -ErrorText $stderr))
 }
 
 function Stop-Fixtures {
@@ -451,7 +457,14 @@ function Set-ForegroundByClick {
     if ([WmAcc]::Foreground() -eq $Window.Handle) { return $true }
     # The middle of the title bar can lie under a window raised a moment ago, so click where nothing is above it.
     $point = Get-ClickablePoint -Window $Window -Windows @([WmAcc]::Windows())
-    if (-not $point) { return $false }
+    if (-not $point) { Write-Host ('foreground click: no uncovered title-bar point on "{0}"' -f $Window.Title); return $false }
     Click-At -X $point.X -Y $point.Y
-    return [bool](Wait-Until -TimeoutMs 2000 -PollMs 40 -Condition { [WmAcc]::Foreground() -eq $Window.Handle })
+    $won = [bool](Wait-Until -TimeoutMs 2000 -PollMs 40 -Condition { [WmAcc]::Foreground() -eq $Window.Handle })
+    if (-not $won) {
+        $now = [WmAcc]::Foreground()
+        $holder = @([WmAcc]::Windows() | Where-Object { $_.Handle -eq $now } | Select-Object -First 1)
+        $at = @([WmAcc]::Windows() | Where-Object { $_.Visible -and $_.Left -le $point.X -and $_.Right -ge $point.X -and $_.Top -le $point.Y -and $_.Bottom -ge $point.Y } | Select-Object -First 3 | ForEach-Object { '"{0}" [{1}]' -f $_.Title, $_.ClassName })
+        Write-Host ('foreground click on "{0}" at {1},{2} did not take focus; foreground is {3}; topmost windows there: {4}' -f $Window.Title, $point.X, $point.Y, $(if ($holder.Count) { '"{0}" [{1}]' -f $holder[0].Title, $holder[0].ClassName } else { "handle $now" }), ($at -join ' | '))
+    }
+    return $won
 }
