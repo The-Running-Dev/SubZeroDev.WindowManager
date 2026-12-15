@@ -375,7 +375,8 @@ function Get-ShellRegistration {
 }
 
 function Start-WindowManager {
-    param([int] $ReadyTimeoutMs = 60000)
+    # A cold guest has taken over 60 s to show the first host window (r9: guardian start to first window about 65 s).
+    param([int] $ReadyTimeoutMs = 180000)
     $since = [DateTimeOffset]::UtcNow
     $guardian = @(Get-Process -Name 'SubZeroDev.WindowManager' -ErrorAction SilentlyContinue)
     if (-not $guardian.Count) {
