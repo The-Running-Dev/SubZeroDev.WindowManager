@@ -173,6 +173,18 @@ function Invoke-ProbeAltTab {
     Stop-Fixtures
 }
 
+# Whether the layout the host shows in the current mode places a plugin: the user's saved default if there is one,
+# else the shipped layout (the shell layout in replacement mode, the default one beside Explorer).
+function Test-ActiveLayoutPlaces {
+    param([string] $Plugin)
+    $user = Join-Path $script:Acc.DataRoot 'layouts\subzerodev.default.json'
+    $shipped = Join-Path $script:Acc.Install ('content\layouts\' + $(if ($script:Acc.GateSuffix -like '*replacement*') { 'subzerodev.shell.json' } else { 'subzerodev.default.json' }))
+    foreach ($path in @($user, $shipped)) {
+        if (Test-Path -LiteralPath $path) { return (Test-LayoutPlacesPlugin -LayoutJson ([IO.File]::ReadAllText($path)) -Plugin $Plugin) }
+    }
+    return $true
+}
+
 # ------------------------------------------------------------------------------ S29.2 hover preview
 
 function Invoke-ProbeHover {
@@ -184,6 +196,11 @@ function Invoke-ProbeHover {
     foreach ($p in $panels) {
         $found = Find-UiaItem -Handle $p.Handle -NameLike '*WM-ACC-HOVER*'
         if ($found) { $button = $found; $panel = $p; break }
+    }
+    if (-not $button -and -not (Test-ActiveLayoutPlaces 'subzerodev.running-windows')) {
+        Add-Observation $gate 'preview-opens-updates-closes' Skipped 'not applicable here: the active layout places no running-windows plugin (Explorer owns the taskbar buttons); the replacement run covers it' @((Save-Screen 'hover-not-applicable'))
+        Stop-Fixtures
+        return
     }
     if (-not $button) {
         $evidence = @(Save-Screen 'hover-no-button')
@@ -226,6 +243,10 @@ function Get-RecycleBinItem { param([string] $Name)
 
 function Invoke-ProbeDesktop {
     $gate = 'S30'
+    if (-not (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons')) {
+        Add-Observation $gate 'desktop-lists-new-file' Skipped 'not applicable here: no shipped layout places the desktop-icons gadget, so the desktop shows no icons to act on; the end-to-end S20 and S30 tests cover the gadget' @((Save-Screen 'desktop-not-applicable'))
+        return
+    }
     $desktopDir = [Environment]::GetFolderPath('Desktop')
     $name = 'WM-ACC-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt'
     $renamed = $name.Replace('.txt', '-renamed.txt')
@@ -435,7 +456,8 @@ function Invoke-ProbeTaskbarTransport {
     }
     $facts = Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)
     $forcedText = if ($forced) { ', calls were FORCED without readiness' } else { '' }
-    $summary = ('readiness={0}, native calls={1}, failed={2}, sequences ended={3}, deadlines={4}, clean end={5}{6}' -f $facts.Readiness, $facts.NativeCalls, $facts.FailedCalls, $facts.SequencesEnded, $facts.Deadlines, $facts.CleanEnd, $forcedText)
+    $initText = if ($facts.InitHr) { ('HrInit={0}, ' -f $facts.InitHr) } else { '' }
+    $summary = $initText + ('readiness={0}, native calls={1}, failed={2}, sequences ended={3}, deadlines={4}, clean end={5}{6}' -f $facts.Readiness, $facts.NativeCalls, $facts.FailedCalls, $facts.SequencesEnded, $facts.Deadlines, $facts.CleanEnd, $forcedText)
     if ($Mode -eq 'Baseline') {
         $clean = [bool]($facts.Readiness -and $facts.CleanEnd -and $facts.SequencesEnded -ge 1 -and $facts.FailedCalls -eq 0 -and $facts.NativeCalls -gt 0 -and -not $forced)
         $evidence = @($log)
@@ -467,7 +489,11 @@ function Invoke-ProbeShowDesktop {
     $gate = 'S12.6'
     $since = [DateTimeOffset]::UtcNow
     $desktops = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
-    if (-not $desktops.Count) { Add-Observation $gate 'win-d-with-desktop-panel' Inconclusive 'no visible desktop window in this layout, so Win+D with a desktop panel cannot be observed' @((Save-Screen 'showdesk-no-desktop')); return }
+    if (-not $desktops.Count) {
+        $why = if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'no visible desktop window although the layout places the desktop-icons gadget' } else { 'not applicable here: the active layout has no desktop panel, so there is nothing for Win+D to leave visible' }
+        Add-Observation $gate 'win-d-with-desktop-panel' $(if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'Inconclusive' } else { 'Skipped' }) $why @((Save-Screen 'showdesk-no-desktop'))
+        return
+    }
     $fixture = Start-FixtureWindow 'WM-ACC-SHOWDESK' 'LightSkyBlue' 140 120
     try {
         if (-not (Set-ForegroundByClick $fixture)) { Add-Observation $gate 'fixture-setup' Inconclusive 'could not bring the fixture to the foreground by a click'; return }

@@ -195,6 +195,21 @@ Assert-Equal $empty.Lines 0 'no probe lines'
 Assert-True (-not $empty.Readiness) 'no readiness without lines'
 Pass 'Get-TaskbarProbeFacts counts what the probe log states.'
 
+$initLog = @(
+    '2026-12-15T00:59:49.000Z qpc=1 run=0 start x64',
+    '2026-12-15T00:59:49.100Z qpc=2 run=0 CoCreateInstance-TaskbarList3 hr=0x00000000',
+    '2026-12-15T00:59:49.200Z qpc=3 run=0 HrInit hr=0x80004001 readiness=0',
+    '2026-12-15T00:59:49.300Z qpc=4 run=0 HrInit-failed-continuing 0x80004001'
+)
+$initFacts = Get-TaskbarProbeFacts -Lines $initLog
+Assert-Equal $initFacts.InitHr '0x80004001' 'HrInit result is read from the log'
+Assert-Equal $probe.InitHr $null 'a log without HrInit has no init result'
+$initVerdict = Get-TaskbarTransportVerdict -Probe $initFacts -Trace $null -TraceFailedInLog $false -Baseline ([pscustomobject]@{ InitHr = '0x0'; Readiness = $true; NativeCalls = 10; FailedCalls = 0; SequencesEnded = 1 })
+Assert-Equal $initVerdict.Verdict 'Inconclusive' 'a refused HrInit stays inconclusive'
+Assert-True ($initVerdict.Reason -match 'HrInit returned 0x80004001 under the host; under Explorer it returned 0x0') 'the HrInit result and its baseline are named'
+Assert-True ($initVerdict.Reason -match 'HrInit result') 'an HrInit difference from the baseline is named'
+Pass 'The taskbar verdict names a failed HrInit.'
+
 $traceLines = @(
     '{"type":"start","utc":"2026-11-07T10:00:00Z"}',
     '{"type":"message","message":"0xC155","hwnd":1}',
@@ -267,3 +282,29 @@ Assert-Equal (Get-FixtureFailureReason -ExitCode 0 -HiddenWindows 0 -ErrorText (
 Pass 'Get-FixtureFailureReason says why a fixture window never appeared.'
 
 Write-Host 'All scripted-acceptance checks passed.'
+
+# ---------------------------------------------------------------- layouts and click points
+
+$shellLayout = Get-Content -Raw -LiteralPath (Join-Path $repo 'content\layouts\subzerodev.shell.json')
+$defaultLayout = Get-Content -Raw -LiteralPath (Join-Path $repo 'content\layouts\subzerodev.default.json')
+Assert-True (Test-LayoutPlacesPlugin -LayoutJson $shellLayout -Plugin 'subzerodev.running-windows') 'the shell layout places the running-windows plugin'
+Assert-True (-not (Test-LayoutPlacesPlugin -LayoutJson $defaultLayout -Plugin 'subzerodev.running-windows')) 'the default layout places no running-windows plugin'
+Assert-True (-not (Test-LayoutPlacesPlugin -LayoutJson $shellLayout -Plugin 'subzerodev.desktop-icons')) 'no shipped layout places the desktop icons'
+Assert-True (-not (Test-LayoutPlacesPlugin -LayoutJson 'not json' -Plugin 'x')) 'unreadable layout text places nothing'
+Pass 'Test-LayoutPlacesPlugin reads what the layouts place.'
+
+function New-Win($Handle, $Left, $Top, $Right, $Bottom) { [pscustomobject]@{ Handle = $Handle; Left = $Left; Top = $Top; Right = $Right; Bottom = $Bottom; Visible = $true } }
+# The r6 geometry: three 520x340 fixtures, A raised just before B; B's title centre lies inside A.
+$wa = New-Win 1 80 100 600 440; $wb = New-Win 2 260 160 780 500; $wc = New-Win 3 440 220 960 560
+$stack = @($wa, $wc, $wb)
+$centre = [int](($wb.Left + $wb.Right) / 2)
+Assert-True (($centre -ge $wa.Left) -and ($centre -lt $wa.Right) -and (($wb.Top + 14) -ge $wa.Top)) 'the old click point is covered by the window above'
+$point = Get-ClickablePoint -Window $wb -Windows $stack
+Assert-True ($point -ne $null) 'an uncovered title-bar point is found'
+Assert-True ($point.X -ge $wb.Left -and $point.X -lt $wb.Right -and $point.Y -ge $wb.Top -and $point.Y -lt $wb.Bottom) 'the point is inside the window'
+Assert-True (-not ($point.X -ge $wa.Left -and $point.X -lt $wa.Right -and $point.Y -ge $wa.Top -and $point.Y -lt $wa.Bottom)) 'the point is not under the window above'
+$top = Get-ClickablePoint -Window $wa -Windows @($wa, $wb)
+Assert-Equal $top.X ([int](($wa.Left + $wa.Right) / 2)) 'a window on top is clicked at its title centre'
+$covering = New-Win 9 0 0 2000 2000
+Assert-True ((Get-ClickablePoint -Window $wb -Windows @($covering, $wb)) -eq $null) 'a fully covered title bar gives no point'
+Pass 'Get-ClickablePoint avoids windows above the target.'
