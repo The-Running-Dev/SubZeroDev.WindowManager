@@ -15,13 +15,12 @@ public abstract record TaskbarUpdate(nint Window)
 }
 
 /// <summary>
-/// The decoders for what <c>ITaskbarList3</c> sends. The wire format of those calls is undocumented and has not
-/// been captured from a real Explorer-less session (S29.3 is a manual check), so the default decoder claims no
-/// message: nothing is guessed, and every message it declines is logged once.
+/// The decoders for what <c>ITaskbarList3</c> sends. <see cref="TaskbandDecoder"/> reads the real format; this one
+/// is the decoder that claims no message, for a trace or a test that must not decode.
 /// </summary>
 public static class TaskbarDecoder
 {
-    /// <summary>The decoder used until a format has been verified: it decodes nothing.</summary>
+    /// <summary>A decoder that decodes nothing.</summary>
     public static TaskbarUpdate? Unverified(TaskbarMessage message) => null;
 }
 
@@ -50,7 +49,7 @@ public sealed class TaskbarBackchannel : ITaskbarBackchannel
         _tray = tray;
         _resolve = resolve;
         _log = log;
-        _decode = decode ?? TaskbarDecoder.Unverified;
+        _decode = decode ?? new TaskbandDecoder().Decode;
         ButtonCreatedName = tray.CreatedMessageName.Replace("TaskbarCreated", "TaskbarButtonCreated", StringComparison.Ordinal);
     }
 

@@ -45,8 +45,14 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
     private const uint NinBalloonTimeout = 0x0404;
     private const nuint SweepTimer = 1;
     private const uint SweepMs = 500;
+    private const string TaskbandClass = "SubZeroDev.WindowManager.Taskband";
+    private const string TaskbandProperty = "TaskbandHWND";
+
+    private static readonly uint[] TaskbarMessages =
+        [TaskbandDecoder.SetProgressValue, TaskbandDecoder.SetProgressState, TaskbandDecoder.SetOverlayIcon, TaskbandDecoder.SetOverlayDescription];
 
     private static readonly ConcurrentDictionary<nint, TrayHost> Hosts = new();
+    private static readonly ConcurrentDictionary<nint, TrayHost> Taskbands = new();
     private static readonly ConcurrentDictionary<nint, TaskbarTrace> Traces = new();
 
     private readonly string? _hookDirectory;
@@ -59,6 +65,7 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
     private Thread? _thread;
     private uint _threadId;
     private nint _notifyWindow;
+    private nint _taskbandWindow;
     private bool _disposed;
 
     private TrayHost(string? hookDirectory, Action<string> log, TrayAppBars? appBars)
@@ -84,6 +91,9 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
     public bool Announced { get; private set; }
 
     public nint Window { get; private set; }
+
+    /// <summary>The window <c>ITaskbarList3</c> clients find through the <c>TaskbandHWND</c> property of <see cref="Window"/>; 0 when it could not be made.</summary>
+    internal nint TaskbandWindow => _taskbandWindow;
 
     /// <summary>When the icons last changed, just before <see cref="IconsChanged"/> was raised.</summary>
     public DateTimeOffset? LastChanged { get; private set; }
@@ -304,6 +314,8 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
                 }
             }
 
+            CreateTaskband(module);
+
             // Apps at a lower integrity level must still reach the tray.
             Native.ChangeWindowMessageFilterEx(Window, WmCopyData, Native.MsgfltAllow, 0);
             Native.SetTimer(Window, SweepTimer, SweepMs, 0);
@@ -329,7 +341,53 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
             Native.DestroyWindow(_notifyWindow);
         }
 
+        if (_taskbandWindow != 0)
+        {
+            Native.RemoveProp(Window, TaskbandProperty);
+            Taskbands.TryRemove(_taskbandWindow, out _);
+            Traces.TryRemove(_taskbandWindow, out _);
+            Native.DestroyWindow(_taskbandWindow);
+        }
+
         Native.DestroyWindow(Window);
+    }
+
+    /// <summary>
+    /// Creates the window <c>ITaskbarList3</c> clients post progress and overlay requests to. They find it by reading
+    /// the <c>TaskbandHWND</c> property of <c>Shell_TrayWnd</c> (<c>explorerframe.dll</c>,
+    /// <c>TaskbarList::_HwndGetTaskbarList</c>); without it <c>HrInit</c> fails and <c>SetOverlayIcon</c> returns E_FAIL.
+    /// </summary>
+    private void CreateTaskband(nint module)
+    {
+        var className = _hookDirectory is null ? TaskbandClass : ClassName + ".Taskband";
+        Register(className, module);
+        _taskbandWindow = Native.CreateWindowEx(Native.WsExToolWindow, className, className, Native.WsPopup, 0, 0, 0, 0, 0, 0, module, 0);
+        if (_taskbandWindow == 0)
+        {
+            _log($"TaskbandUnavailable: the taskband window could not be created ({Marshal.GetLastPInvokeError()}); native progress and overlays will not arrive.");
+            return;
+        }
+
+        if (!Native.SetProp(Window, TaskbandProperty, _taskbandWindow))
+        {
+            _log($"TaskbandUnavailable: {TaskbandProperty} could not be set on the tray window ({Marshal.GetLastPInvokeError()}); native progress and overlays will not arrive.");
+            Native.DestroyWindow(_taskbandWindow);
+            _taskbandWindow = 0;
+            return;
+        }
+
+        Taskbands[_taskbandWindow] = this;
+        if (_trace is not null)
+        {
+            Traces[_taskbandWindow] = _trace;
+            _trace.WindowCreated(_taskbandWindow, className);
+        }
+
+        // Clients at a lower integrity level reach the taskband too.
+        foreach (var message in TaskbarMessages)
+        {
+            Native.ChangeWindowMessageFilterEx(_taskbandWindow, message, Native.MsgfltAllow, 0);
+        }
     }
 
     /// <summary>Tells running apps a taskbar exists, so they add their icons again.</summary>
@@ -751,6 +809,20 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
             }
         }
 
+        if (TaskbandDecoder.Handles(message) && Taskbands.TryGetValue(window, out var taskband))
+        {
+            // Posted or sent by ITaskbarList3; a send returns after this, so a payload handle is still valid in the sink.
+            try
+            {
+                return taskband.Unhandled is { } taskbandSink && taskbandSink(new TaskbarMessage(message, wParam, lParam)) ? 1 : 0;
+            }
+            catch (Exception e)
+            {
+                taskband._log($"The taskband failed to handle message 0x{message:X}: {e.Message}");
+                return 0;
+            }
+        }
+
         if (message >= RegisteredMessages && Hosts.TryGetValue(window, out var receiver) && receiver.Unhandled is { } sink)
         {
             try
@@ -893,6 +965,13 @@ internal static unsafe partial class Native
 
     [LibraryImport("user32.dll")]
     public static partial nint CopyIcon(nint icon);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetPropW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetProp(nint window, string name, nint value);
+
+    [LibraryImport("user32.dll", EntryPoint = "RemovePropW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint RemoveProp(nint window, string name);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -1,6 +1,6 @@
 # S29 native taskbar experiment
 
-Status: **READY_FOR_EXECUTION**. No native desktop results have been collected for this change. Real application progress and overlays remain unsupported/unverified; `TaskbarDecoder.Unverified` still returns `null`. Injected tests are model/presentation evidence only. Hover previews are a separate pending desktop check and this experiment does not qualify them.
+Status: **READY_FOR_EXECUTION**. No native desktop results have been collected for this change. Cause of the S29.3 `SetOverlayIcon` E_FAIL (`0x80004005`) found in `explorerframe.dll` (build 26100): `TaskbarList` reads the `TaskbandHWND` property of `Shell_TrayWnd`, which the host never set. The host now sets it on a taskband window and `TaskbandDecoder` decodes `0x440` (progress value), `0x441` (progress state), `0x44F` (overlay icon) and `0x455` (overlay description, a shared-memory string); this is covered by unit tests and not yet confirmed on the VM (build 26300). Injected tests are model/presentation evidence only. Hover previews are a separate pending desktop check and this experiment does not qualify them.
 
 ## What the source establishes
 
