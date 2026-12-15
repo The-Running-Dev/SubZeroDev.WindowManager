@@ -18,7 +18,7 @@ public sealed unsafe class WindowsKeyHook : IWindowsKeyHook
     public const nuint TestMarker = 0x535A574B;
 
     /// <summary>The <c>dwExtraInfo</c> on the keys the hook sends itself, which it lets through unseen ("SZMK").</summary>
-    private const nuint MaskMarker = 0x535A4D4B;
+    internal const nuint MaskMarker = 0x535A4D4B;
 
     /// <summary>An unassigned virtual key: Windows sees it before the Windows key goes up, and opens no Start menu.</summary>
     private const ushort MaskKey = 0xE8;

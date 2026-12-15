@@ -61,6 +61,18 @@ public sealed class ForegroundService : IForegroundService
         return Outcome.Success;
     }, ct);
 
+    /// <summary>
+    /// The Alt tap that unlocks the foreground. Every key carries the hook's own marker, so the key hook lets it through
+    /// unseen: unmarked, the Alt release would end a physical Alt+Tab sequence early and commit it before the switcher opened (S31).
+    /// </summary>
+    internal static KeyboardInput[] AltTap() =>
+    [
+        new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu, ExtraInfo = WindowsKeyHook.MaskMarker },
+        new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8, ExtraInfo = WindowsKeyHook.MaskMarker },
+        new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8, Flags = Native.KeyEventFKeyUp, ExtraInfo = WindowsKeyHook.MaskMarker },
+        new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu, Flags = Native.KeyEventFKeyUp, ExtraInfo = WindowsKeyHook.MaskMarker },
+    ];
+
     private static Outcome Gone(nint hwnd) => Outcome.Fail(CoreErrorCode.WindowGone, $"Window 0x{hwnd:X} no longer exists.");
 
     private static unsafe Outcome Activate(nint hwnd)
@@ -83,11 +95,13 @@ public sealed class ForegroundService : IForegroundService
         // An Alt press makes this process the last one to receive input, which the foreground lock accepts. A key of no
         // meaning (0xE8, unassigned) goes in between, so Windows sees Alt used in a chord and opens no menu bar in the
         // window that is about to take the foreground (S31).
+        var tap = AltTap();
         var inputs = stackalloc KeyboardInput[4];
-        inputs[0] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu };
-        inputs[1] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8 };
-        inputs[2] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8, Flags = Native.KeyEventFKeyUp };
-        inputs[3] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu, Flags = Native.KeyEventFKeyUp };
+        for (var i = 0; i < 4; i++)
+        {
+            inputs[i] = tap[i];
+        }
+
         Native.SendInput(4, inputs, sizeof(KeyboardInput));
         if (Native.SetForegroundWindow(hwnd) && Native.GetForegroundWindow() == hwnd)
         {
