@@ -135,12 +135,13 @@ function Get-AcceptanceReport {
 # the log states; whether the host's answers match Explorer's needs a baseline this script cannot take.
 function Get-TaskbarProbeFacts {
     param([string[]] $Lines)
-    $facts = [ordered]@{ Lines = 0; Readiness = $false; SequencesStarted = 0; SequencesEnded = 0; NativeCalls = 0; FailedCalls = 0; Deadlines = 0; CleanEnd = $false; Runs = 0; FailedDetail = @() }
+    $facts = [ordered]@{ Lines = 0; InitHr = $null; Readiness = $false; SequencesStarted = 0; SequencesEnded = 0; NativeCalls = 0; FailedCalls = 0; Deadlines = 0; CleanEnd = $false; Runs = 0; FailedDetail = @() }
     foreach ($line in @($Lines)) {
         if ($line -notmatch '^\S+Z\s+qpc=\d+\s+run=\d+\s+(?<event>\S+)\s*(?<detail>.*)$') { continue }
         $facts.Lines++
         $event = $Matches['event']; $detail = $Matches['detail']
         if ($event -eq 'TaskbarButtonCreated-received') { $facts.Readiness = $true }
+        elseif ($event -eq 'HrInit' -and $detail -match 'hr=(?<hr>0x[0-9A-Fa-f]+)') { $facts.InitHr = $Matches['hr'].ToLowerInvariant() }
         elseif ($event -eq 'sequence-start') { $facts.SequencesStarted++ }
         elseif ($event -eq 'sequence-end') { $facts.SequencesEnded++ }
         elseif ($event -eq 'deadline') { $facts.Deadlines++ }
@@ -185,6 +186,10 @@ function Get-TaskbarTransportVerdict {
     param($Probe, $Trace, [bool] $TraceFailedInLog, $Baseline)
     $reasons = @()
     if (-not $Probe -or $Probe.Lines -eq 0) { return [pscustomobject]@{ Verdict = 'Inconclusive'; Reason = 'the probe produced no log' } }
+    if ($Probe.InitHr -and [Convert]::ToUInt32($Probe.InitHr.Substring(2), 16) -ne 0) {
+        $under = if ($Baseline -and $Baseline.InitHr) { ('; under Explorer it returned {0}' -f $Baseline.InitHr) } else { '' }
+        $reasons += ('ITaskbarList::HrInit returned {0} under the host{1}' -f $Probe.InitHr, $under)
+    }
     if (-not $Probe.Readiness) { $reasons += 'the probe never received TaskbarButtonCreated' }
     if (-not $Probe.CleanEnd) { $reasons += 'the probe log has no end record' }
     if ($Probe.FailedCalls -gt 0) { $reasons += ('{0} native calls returned a failure HRESULT' -f $Probe.FailedCalls) }
@@ -198,6 +203,7 @@ function Get-TaskbarTransportVerdict {
     $matched = $false
     if ($Baseline) {
         $differs = @()
+        if ([string]$Baseline.InitHr -ne [string]$Probe.InitHr) { $differs += 'HrInit result' }
         if ([bool]$Baseline.Readiness -ne [bool]$Probe.Readiness) { $differs += 'readiness' }
         if ([int]$Baseline.NativeCalls -ne [int]$Probe.NativeCalls) { $differs += 'native call count' }
         if ([int]$Baseline.FailedCalls -ne [int]$Probe.FailedCalls) { $differs += 'failed call count' }
@@ -252,4 +258,36 @@ function Get-StillManual {
         'The sign-in password if the guest is not set to sign in automatically',
         'A week of daily use and the three open design questions'
     )
+}
+
+# Which layouts place a plugin. The text is the layout JSON; a plugin is placed when a zone instance names it.
+function Test-LayoutPlacesPlugin {
+    param([string] $LayoutJson, [Parameter(Mandatory)][string] $Plugin)
+    if ([string]::IsNullOrWhiteSpace($LayoutJson)) { return $false }
+    try { $layout = $LayoutJson | ConvertFrom-Json } catch { return $false }
+    foreach ($panel in @($layout.panels)) {
+        if (-not $panel.zones) { continue }
+        foreach ($zone in $panel.zones.PSObject.Properties) {
+            foreach ($instance in @($zone.Value)) { if ([string]$instance.plugin -eq $Plugin) { return $true } }
+        }
+    }
+    return $false
+}
+
+# A point on a window's title bar that nothing above it covers, so a click there raises that window. Windows are the
+# EnumWindows list (top to bottom) with Handle, Left, Top, Right, Bottom and Visible; returns $null when the whole title strip is covered.
+function Get-ClickablePoint {
+    param($Window, [object[]] $Windows)
+    $above = @()
+    foreach ($w in @($Windows)) { if ($w.Handle -eq $Window.Handle) { break }; if ($w.Visible) { $above += $w } }
+    $y = [int]($Window.Top + 14)
+    $left = [int]($Window.Left + 60); $right = [int]($Window.Right - 150)
+    if ($right -lt $left) { $left = [int]$Window.Left + 8; $right = [int]$Window.Right - 8 }
+    $candidates = @([int](($Window.Left + $Window.Right) / 2)) + @(for ($x = $left; $x -le $right; $x += 20) { $x })
+    foreach ($x in $candidates) {
+        $covered = $false
+        foreach ($o in $above) { if ($x -ge $o.Left -and $x -lt $o.Right -and $y -ge $o.Top -and $y -lt $o.Bottom) { $covered = $true; break } }
+        if (-not $covered) { return [pscustomobject]@{ X = $x; Y = $y } }
+    }
+    return $null
 }

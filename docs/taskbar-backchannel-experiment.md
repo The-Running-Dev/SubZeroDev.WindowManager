@@ -105,3 +105,7 @@ Even correlated messages with a success HRESULT do not establish enough data to 
 | Normal exit, restored Explorer control, fallback sign-in and cleanup | Not run |
 
 Development host: Linux, no Windows desktop and no local .NET SDK (`dotnet --info`: `/bin/bash: line 1: dotnet: command not found`). Automated results belong to the PR checks; none of these native experiments may be inferred from them. **Current assessment: the tray-window approach is an unverified hypothesis, not disproved; native badges stay unsupported pending the above evidence.**
+
+## First scripted observation (VM acceptance, 2026-12-15, r6)
+
+The scripted probe (`TaskbarProbe.exe`, a real x64 `ITaskbarList3` client) ran under Explorer and under the host shell on the same VM. Under Explorer `CoCreateInstance` and `HrInit` returned `0x0` and the ten-step sequence returned `0x0` throughout. Under the host shell `CoCreateInstance` returned `0x0` but `ITaskbarList::HrInit` returned `0x80004001` (`E_NOTIMPL`), so the probe stopped before it registered `TaskbarButtonCreated`; the host trace holds no message correlated with the probe. A conforming client therefore cannot initialise the taskbar list while the host owns `Shell_TrayWnd`. The cause is not established: it may be the shell-side taskbar object refusing without Explorer, or a property of the tray window. Design question 9 stays open. The probe now continues after a failed `HrInit`, so the next run shows whether readiness arrives late and whether the forced calls (labelled `FORCED-WITHOUT-READINESS`) reach the host.

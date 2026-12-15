@@ -449,6 +449,9 @@ function Stop-Fixtures {
 function Set-ForegroundByClick {
     param($Window)
     if ([WmAcc]::Foreground() -eq $Window.Handle) { return $true }
-    Click-At -X ([int](($Window.Left + $Window.Right) / 2)) -Y ($Window.Top + 14)
+    # The middle of the title bar can lie under a window raised a moment ago, so click where nothing is above it.
+    $point = Get-ClickablePoint -Window $Window -Windows @([WmAcc]::Windows())
+    if (-not $point) { return $false }
+    Click-At -X $point.X -Y $point.Y
     return [bool](Wait-Until -TimeoutMs 2000 -PollMs 40 -Condition { [WmAcc]::Foreground() -eq $Window.Handle })
 }

@@ -153,7 +153,9 @@ int wmain(int argc, wchar_t** argv)
     if (FAILED(hr)) { CoUninitialize(); CloseHandle(output); return 6; }
     hr = taskbar->HrInit();
     Result("HrInit", hr);
-    if (FAILED(hr)) { taskbar->Release(); CoUninitialize(); CloseHandle(output); return 7; }
+    // A failing HrInit is a result, not the end of the run: the readiness wait and the labelled F6 forced calls still show
+    // whether the shell answers anything at all, so the evidence is not cut off at the first refusal.
+    if (FAILED(hr)) { Log("HrInit-failed-continuing", Hex(static_cast<unsigned long>(hr))); }
     buttonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
     Log("registered-readiness", Hex(buttonCreated));
     const auto instance = GetModuleHandleW(nullptr);
