@@ -74,6 +74,16 @@ public sealed class TaskbarBackchannel : ITaskbarBackchannel
         Broadcast = true;
     }
 
+    public void NotifyButtonCreated(nint window)
+    {
+        if (window == 0)
+        {
+            return;
+        }
+
+        Native.SendNotifyMessage(window, Native.RegisterWindowMessage(ButtonCreatedName), 0, 0);
+    }
+
     public void Stop()
     {
         _tray.Unhandled = null;

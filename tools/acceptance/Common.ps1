@@ -457,7 +457,14 @@ function Set-ForegroundByClick {
     if ([WmAcc]::Foreground() -eq $Window.Handle) { return $true }
     # The middle of the title bar can lie under a window raised a moment ago, so click where nothing is above it.
     $point = Get-ClickablePoint -Window $Window -Windows @([WmAcc]::Windows())
-    if (-not $point) { Write-Host ('foreground click: no uncovered title-bar point on "{0}"' -f $Window.Title); return $false }
+    if (-not $point) {
+        # Name what covers the title bar, then click the middle anyway: the foreground check below decides, and a
+        # window the z-order scan counts as a cover (a transparent or full-monitor surface) may not take the click.
+        $cx = [int](($Window.Left + $Window.Right) / 2); $cy = [int]($Window.Top + 14)
+        $covers = @([WmAcc]::Windows() | Where-Object { $_.Visible -and $_.Handle -ne $Window.Handle -and $_.Left -le $cx -and $_.Right -ge $cx -and $_.Top -le $cy -and $_.Bottom -ge $cy } | Select-Object -First 4 | ForEach-Object { '"{0}" [{1}] {2},{3}-{4},{5}' -f $_.Title, $_.ClassName, $_.Left, $_.Top, $_.Right, $_.Bottom })
+        Write-Host ('foreground click: no uncovered title-bar point on "{0}"; windows over {1},{2}: {3}; clicking there anyway' -f $Window.Title, $cx, $cy, ($covers -join ' | '))
+        $point = [pscustomobject]@{ X = $cx; Y = $cy }
+    }
     Click-At -X $point.X -Y $point.Y
     $won = [bool](Wait-Until -TimeoutMs 2000 -PollMs 40 -Condition { [WmAcc]::Foreground() -eq $Window.Handle })
     if (-not $won) {

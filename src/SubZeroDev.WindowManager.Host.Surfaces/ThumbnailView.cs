@@ -345,11 +345,15 @@ internal sealed class HoverPopupController
     private int _generation;
     private bool _detached;
 
-    public HoverPopupController(FrameworkElement element, HoverPopupOpener open, Func<string?>? itemKey = null)
+    private readonly Action<LogLevel, string>? _trace;
+
+    public HoverPopupController(FrameworkElement element, HoverPopupOpener open, Func<string?>? itemKey = null,
+        Action<LogLevel, string>? trace = null)
     {
         _element = element;
         _open = open;
         _itemKey = itemKey ?? (() => null);
+        _trace = trace;
         element.PointerEntered += OnEntered;
         element.PointerExited += OnExited;
         element.PointerCanceled += OnExited;
@@ -387,6 +391,7 @@ internal sealed class HoverPopupController
 
     private void OnEntered(object sender, PointerRoutedEventArgs e)
     {
+        _trace?.Invoke(LogLevel.Info, $"Hover: pointer entered '{_element.Name}' (popup '{_popupId}', delay {_delay.TotalMilliseconds:0} ms).");
         if (_popupId.Length > 0)
         {
             Run(_state.ElementEntered());
@@ -416,6 +421,7 @@ internal sealed class HoverPopupController
                 _timer?.Stop();
                 break;
             case HoverAction.Open:
+                _trace?.Invoke(LogLevel.Info, $"Hover: the delay elapsed on '{_element.Name}', opening popup '{_popupId}'.");
                 _ = OpenAsync();
                 break;
             case HoverAction.Close:
@@ -457,11 +463,13 @@ internal sealed class HoverPopupController
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
+            _trace?.Invoke(LogLevel.Warning, $"Hover: opening popup '{_popupId}' for '{_element.Name}' threw: {e}");
             surface = null;
         }
 
         if (surface is null)
         {
+            _trace?.Invoke(LogLevel.Info, $"Hover: popup '{_popupId}' for '{_element.Name}' did not open.");
             if (generation == _generation)
             {
                 _state.Closed();
@@ -469,6 +477,8 @@ internal sealed class HoverPopupController
 
             return;
         }
+
+        _trace?.Invoke(LogLevel.Info, $"Hover: popup '{_popupId}' for '{_element.Name}' opened.");
 
         if (generation != _generation || _detached)
         {

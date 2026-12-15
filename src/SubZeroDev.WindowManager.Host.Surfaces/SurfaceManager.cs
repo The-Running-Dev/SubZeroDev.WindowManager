@@ -255,6 +255,7 @@ public sealed class SurfaceManager : ISurfaceManager
         var window = PopupFor(pluginId, popupId);
         if (window.IsOpen)
         {
+            _log.Write(LogLevel.Info, "surfaces", $"Hover popup '{popupId}' of {pluginId} is already open.");
             return null;
         }
 
@@ -262,6 +263,7 @@ public sealed class SurfaceManager : ISurfaceManager
         window.View.Render(_contributions.DescribePopup(pluginId, popupId));
         if (PlaceBy(anchor) is not { } placement)
         {
+            _log.Write(LogLevel.Warning, "surfaces", $"Hover popup '{popupId}' of {pluginId} could not be placed: no monitor.");
             return null;
         }
 

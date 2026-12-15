@@ -247,6 +247,25 @@ public sealed partial class App : Application
                 line => log.Write(LogLevel.Warning, "taskbar", line));
             _taskbar.Start(model.SetProgress, model.SetOverlay);
 
+            // The start-up broadcast reaches only the windows that exist then; a window opened later gets its own
+            // TaskbarButtonCreated as it appears, or its ITaskbarList::HrInit fails and no badge call can follow (S29.3).
+            var notified = new HashSet<nint>();
+            var taskbar = _taskbar;
+            model.Changed += (_, snapshot) =>
+            {
+                var present = new HashSet<nint>();
+                foreach (var window in snapshot.Windows)
+                {
+                    present.Add(window.Key.Handle);
+                    if (notified.Add(window.Key.Handle))
+                    {
+                        taskbar.NotifyButtonCreated(window.Key.Handle);
+                    }
+                }
+
+                notified.IntersectWith(present);
+            };
+
             // Nothing else answers the Windows key without Explorer (S21).
             // The table says which Win+key chords it may swallow now: a chord whose provider is not running goes to Windows (I35).
             var keyTable = _keyTable = new WindowsKeyTable(settings.WindowsKeys, line => log.Write(LogLevel.Warning, "keys", line));

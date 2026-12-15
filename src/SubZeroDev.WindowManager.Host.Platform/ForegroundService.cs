@@ -80,11 +80,15 @@ public sealed class ForegroundService : IForegroundService
             return Outcome.Success;
         }
 
-        // A lone Alt press makes this process the last one to receive input, which the foreground lock accepts.
-        var inputs = stackalloc KeyboardInput[2];
+        // An Alt press makes this process the last one to receive input, which the foreground lock accepts. A key of no
+        // meaning (0xE8, unassigned) goes in between, so Windows sees Alt used in a chord and opens no menu bar in the
+        // window that is about to take the foreground (S31).
+        var inputs = stackalloc KeyboardInput[4];
         inputs[0] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu };
-        inputs[1] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu, Flags = Native.KeyEventFKeyUp };
-        Native.SendInput(2, inputs, sizeof(KeyboardInput));
+        inputs[1] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8 };
+        inputs[2] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = 0xE8, Flags = Native.KeyEventFKeyUp };
+        inputs[3] = new KeyboardInput { Type = Native.InputKeyboard, VirtualKey = Native.VkMenu, Flags = Native.KeyEventFKeyUp };
+        Native.SendInput(4, inputs, sizeof(KeyboardInput));
         if (Native.SetForegroundWindow(hwnd) && Native.GetForegroundWindow() == hwnd)
         {
             return Outcome.Success;
