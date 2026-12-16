@@ -398,9 +398,17 @@ internal sealed class HoverPopupController
         }
     }
 
-    private void OnExited(object sender, PointerRoutedEventArgs e) => Run(_state.ElementExited());
+    private void OnExited(object sender, PointerRoutedEventArgs e)
+    {
+        _trace?.Invoke(LogLevel.Info, $"Hover: pointer left '{_element.Name}' (popup '{_popupId}', phase {_state.Phase}).");
+        Run(_state.ElementExited());
+    }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => CloseNow();
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _trace?.Invoke(LogLevel.Info, $"Hover: '{_element.Name}' unloaded (popup '{_popupId}', phase {_state.Phase}); any hover in progress is dropped.");
+        CloseNow();
+    }
 
     private void Run(HoverAction action)
     {

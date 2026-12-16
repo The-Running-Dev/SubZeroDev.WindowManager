@@ -237,11 +237,21 @@ function Invoke-ProbeHover {
         Stop-Fixtures
         return
     }
-    $point = Get-Center $button
-    $before = @(Get-HostWindows | ForEach-Object { $_.Handle })
-    Move-MouseTo ($point.X + 4) ($point.Y + 2)
-    Move-MouseTo $point.X $point.Y
-    $preview = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-HostWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
+    # The fixture's own button can be re-laid out while the pointer rests on it, which drops the hover; the host
+    # only sees a new pointer entry when the pointer moves. Re-find the button and hover again, up to three times.
+    $preview = $null
+    for ($attempt = 1; $attempt -le 3 -and -not $preview; $attempt++) {
+        $current = Find-UiaItem -Handle $panel.Handle -NameLike '*WM-ACC-HOVER*'
+        if ($current) { $button = $current }
+        $point = Get-Center $button
+        $before = @(Get-HostWindows | ForEach-Object { $_.Handle })
+        Move-MouseTo ([Math]::Max(5, $panel.Left + 5)) ([Math]::Max(5, $panel.Top - 200))
+        Start-Sleep -Milliseconds 300
+        Move-MouseTo ($point.X + 4) ($point.Y + 2)
+        Move-MouseTo $point.X $point.Y
+        $preview = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-HostWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
+        if (-not $preview) { Write-Host ('hover attempt {0} of 3 opened no host window' -f $attempt) }
+    }
     $shot = Save-Screen 'hover-open'
     if (-not $preview) {
         Add-Observation $gate 'preview-opens' Fail 'no new host window appeared within 4 s of hovering the running-windows button' @($shot)
