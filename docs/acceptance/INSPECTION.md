@@ -1,6 +1,6 @@
 # WindowManager inspection and acceptance candidate
 
-The implementation plan is complete, but the replacement shell is not yet accepted. Main `4951f01` includes PR #45's taskbar transport diagnostic. It still uses `TaskbarDecoder.Unverified`, which returns no decoded progress or overlay updates. Synthetic badge tests do not establish interoperability with real `ITaskbarList3` clients. This remains a release gate.
+The implementation plan is complete, but the replacement shell is not yet accepted. Main `4951f01` includes PR #45's taskbar transport diagnostic. It then used `TaskbarDecoder.Unverified`, which returned no decoded progress or overlay updates; since PR #76 the host publishes a `TaskbandHWND` window and decodes them (VM run 49786146921, r12: probe 10 native calls, 0 failed). Synthetic badge tests do not establish interoperability with real `ITaskbarList3` clients. This remains a release gate.
 
 The remaining work is recorded in the [acceptance ledger](../acceptance.md): cold sign-in and recovery; notification identity/history without Explorer; DWM thumbnails; pointer selection and hover; jump-list coverage; desktop context actions; real Alt+Tab; physical devices and monitor/DPI behavior; and issue #28's daily-use evidence. Session-only takeover and cold sign-in need separate evidence. An empty VM is the next useful environment.
 

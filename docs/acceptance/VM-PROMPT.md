@@ -34,8 +34,9 @@ TaskbarProbe, Spy++, notification certificates, or the automated test suite.
 Do independent checks while identifying how to obtain those prerequisites.
 
 Implementation slices being done does not establish acceptance. Pointer input
-and notification idle CPU remain unresolved. TaskbarDecoder.Unverified decodes
-nothing, so do not claim native progress/overlay support. Mark physical radio,
+and notification idle CPU remain unresolved. TaskbandDecoder decodes the
+progress/overlay messages (r12 VM probe: no native call failures), but a person
+must still confirm the visible badge, so do not claim visual acceptance. Mark physical radio,
 DDC/CI, built-in brightness, real multi-monitor DPI and week-long daily-use gates
 as requiring separate evidence. Do not mark missing/skipped gates passed or merge
 the PR merely because the application launches. Finish with the evidence paths,
