@@ -129,8 +129,8 @@ internal sealed class ThumbnailBinding
     private void ApplySize()
     {
         var (width, height) = ThumbnailPolicy.SizeOf(_size, _lookup);
-        _element.Width = width;
-        _element.Height = height;
+        _element.PreferredWidth = width;
+        _element.PreferredHeight = height;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

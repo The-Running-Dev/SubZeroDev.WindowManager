@@ -47,6 +47,24 @@ internal static class ThumbnailPolicy
             lookup(key) is double themed && double.IsFinite(themed) && themed > 0 ? themed : ThemePackageReader.HostSizeTokens[key];
     }
 
+    /// <summary>
+    /// The size a thumbnail takes in a slot: its preferred size, scaled down to fit <paramref name="available"/>
+    /// with its aspect kept. A layout that shares out a row (the Alt+Tab strip with many windows) hands each
+    /// thumbnail less than it wants; drawing it at the preferred size would overlap its neighbours.
+    /// </summary>
+    public static (double Width, double Height) Fit(double preferredWidth, double preferredHeight, double availableWidth, double availableHeight)
+    {
+        if (!(preferredWidth > 0) || !(preferredHeight > 0))
+        {
+            return (0, 0);
+        }
+
+        var scale = Math.Min(1, Math.Min(Limit(availableWidth) / preferredWidth, Limit(availableHeight) / preferredHeight));
+        return (preferredWidth * scale, preferredHeight * scale);
+
+        static double Limit(double available) => double.IsNaN(available) ? double.PositiveInfinity : Math.Max(0, available);
+    }
+
     /// <summary>Whether DWM has something to draw: shown, not minimised, not hidden by the shell and not cloaked.</summary>
     public static bool Drawable(ManagedWindow window)
     {

@@ -244,6 +244,20 @@ public sealed partial class WmThumbnail : Control
         IsTabStop = false;
     }
 
+    /// <summary>The width the theme's size token asks for, in DIPs; the element is smaller when its slot is.</summary>
+    public double PreferredWidth
+    {
+        get => _preferredWidth;
+        set => Prefer(ref _preferredWidth, value);
+    }
+
+    /// <summary>The height the theme's size token asks for, in DIPs; the element is smaller when its slot is.</summary>
+    public double PreferredHeight
+    {
+        get => _preferredHeight;
+        set => Prefer(ref _preferredHeight, value);
+    }
+
     public string Title
     {
         get => (string)GetValue(TitleProperty);
@@ -282,7 +296,27 @@ public sealed partial class WmThumbnail : Control
         UpdateState();
     }
 
+    /// <summary>The preferred size, shrunk with its aspect kept when the slot offered is smaller.</summary>
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size availableSize)
+    {
+        var (width, height) = ThumbnailPolicy.Fit(_preferredWidth, _preferredHeight, availableSize.Width, availableSize.Height);
+        base.MeasureOverride(new Windows.Foundation.Size(width, height));
+        return new Windows.Foundation.Size(width, height);
+    }
+
+    private void Prefer(ref double field, double value)
+    {
+        if (field != value)
+        {
+            field = value;
+            InvalidateMeasure();
+        }
+    }
+
     private void UpdateState() => VisualStateManager.GoToState(this, Live ? "Live" : "Card", useTransitions: false);
+
+    private double _preferredWidth;
+    private double _preferredHeight;
 }
 
 /// <summary>
