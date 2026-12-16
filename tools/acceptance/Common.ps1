@@ -455,6 +455,17 @@ function Stop-Fixtures {
 # Brings a window to the foreground the way a user does: a click on its title bar.
 function Set-ForegroundByClick {
     param($Window)
+    # A fixture started by a background process opens just behind the foreground window, which can be the desktop
+    # floor, so the first click may land on that window instead (S12.6). The click moves the fixture up, so look again.
+    for ($try = 1; $try -le 3; $try++) {
+        if (Set-ForegroundByClickOnce $Window) { return $true }
+        if ($try -lt 3) { Write-Host ('foreground click on "{0}": try {1} of 3 did not take focus; looking at the z-order again' -f $Window.Title, $try); Start-Sleep -Milliseconds 400 }
+    }
+    return $false
+}
+
+function Set-ForegroundByClickOnce {
+    param($Window)
     if ([WmAcc]::Foreground() -eq $Window.Handle) { return $true }
     # The middle of the title bar can lie under a window raised a moment ago, so click where nothing is above it.
     $point = Get-ClickablePoint -Window $Window -Windows @([WmAcc]::Windows())
