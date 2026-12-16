@@ -9,6 +9,7 @@ namespace SubZeroDev.WindowManager.Host.Platform;
 /// </summary>
 public sealed class Win32ThumbnailService : IThumbnailService
 {
+    private readonly IWindowFacts _facts;
     private readonly Func<nint, WindowFingerprint?> _live;
     private readonly Func<WindowKey, WindowFingerprint?> _fingerprintOf;
 
@@ -16,6 +17,7 @@ public sealed class Win32ThumbnailService : IThumbnailService
     /// <param name="fingerprintOf">The fingerprint the model holds for a key, or null when the key is not tracked.</param>
     public Win32ThumbnailService(IWindowFacts facts, Func<WindowKey, WindowFingerprint?> fingerprintOf)
     {
+        _facts = facts;
         _live = facts is Win32WindowFacts win32 ? win32.Fingerprint : handle => facts.Read(handle)?.Fingerprint;
         _fingerprintOf = fingerprintOf;
     }
@@ -32,11 +34,22 @@ public sealed class Win32ThumbnailService : IThumbnailService
         {
             return Outcome<IThumbnailRegistration>.Fail(
                 CoreErrorCode.CommandFailed,
-                string.Create(CultureInfo.InvariantCulture, $"DWM refused the thumbnail (0x{result:X8})."),
+                string.Create(CultureInfo.InvariantCulture, $"DWM refused the thumbnail (0x{result:X8}) of {Describe(source.Handle, destinationWindow)}."),
                 retryable: true);
         }
 
         return Outcome<IThumbnailRegistration>.Success(new Win32ThumbnailRegistration(source.Handle, thumbnail));
+    }
+
+    /// <summary>Names the refused source and destination for the log, so a refusal can be traced to one window.</summary>
+    private string Describe(nint source, nint destination)
+    {
+        var facts = _facts.Read(source);
+        var detail = facts is null
+            ? "not readable"
+            : string.Create(CultureInfo.InvariantCulture,
+                $"class '{facts.Fingerprint.ClassName}', title '{facts.Title}', pid {facts.Fingerprint.ProcessId}, visible {facts.Visible}, minimised {facts.Minimised}, cloaked {facts.Cloak}, tool window {facts.ToolWindow}, own process {facts.OwnProcess}");
+        return string.Create(CultureInfo.InvariantCulture, $"window 0x{source:X} ({detail}) into 0x{destination:X}");
     }
 }
 
