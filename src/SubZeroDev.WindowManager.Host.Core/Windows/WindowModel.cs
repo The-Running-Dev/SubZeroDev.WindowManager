@@ -466,7 +466,20 @@ public sealed class WindowModel : IWindowModel
             case ObservationKind.Destroyed:
                 if (existing is not null)
                 {
+                    // The event can arrive after the handle was reused: only the window the entry stands for may be removed by it.
+                    var facts = _reader.Read(handle);
+                    if (facts is not null && facts.Fingerprint.Equals(existing.Facts.Fingerprint))
+                    {
+                        Refresh(existing);
+                        return;
+                    }
+
                     Remove(existing);
+                    if (facts is not null)
+                    {
+                        // Another window holds the handle now: it is admitted afresh, as for any reused handle.
+                        Admit(handle);
+                    }
                 }
 
                 if (_foreground == handle)
