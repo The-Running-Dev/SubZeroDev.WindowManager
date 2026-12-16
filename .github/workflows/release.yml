@@ -57,6 +57,38 @@ jobs:
           $env:SUBZERODEV_WM_SAMPLE_PACKAGE = (Resolve-Path artifacts/sample/example.hello.zip).Path
           $env:SUBZERODEV_WM_FIXTURE_PACKAGE = (Resolve-Path artifacts/sample/example.windows.zip).Path
           dotnet test tests/SubZeroDev.WindowManager.EndToEnd.Tests -c Release --no-build --filter "FullyQualifiedName~SubZeroDev.WindowManager.EndToEnd.Tests.ReleaseTests" --logger "console;verbosity=normal"
+      - name: The previous release restores the old plugin and the old tracker together (S25.10)
+        shell: pwsh
+        env:
+          # S24's merge commit is the last build before the shell window model, so its plugin carries its own tracker.
+          PREVIOUS_COMMIT: 1a22127ce2e0ee2ed6513e421b9132ce13f6cfa5
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'previous-source'
+          $output = Join-Path $env:RUNNER_TEMP 'previous-release'
+          git fetch --no-tags --depth 1 origin $env:PREVIOUS_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the previous release commit.' }
+          git worktree add --detach $source $env:PREVIOUS_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the previous release commit.' }
+          & (Join-Path $source 'build/release.ps1') -Version 0.0.1-previous -Output $output
+          if ($LASTEXITCODE -ne 0) { throw 'The previous release did not build.' }
+          $results = Join-Path $env:RUNNER_TEMP 'rollback-results'
+          $env:SUBZERODEV_WM_RELEASE_DIR = (Resolve-Path artifacts/release).Path
+          $env:SUBZERODEV_WM_PREVIOUS_RELEASE_DIR = (Resolve-Path (Join-Path $output 'release')).Path
+          dotnet test tests/SubZeroDev.WindowManager.EndToEnd.Tests -c Release --no-build --filter "FullyQualifiedName~WindowModelTests.S25_10" --logger "console;verbosity=normal" --logger "trx;LogFileName=s25-10.trx" --results-directory $results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A skipped test is not a pass: the run must have executed the rollback test.
+          $trx = [xml](Get-Content (Join-Path $results 's25-10.trx') -Raw)
+          $ns = New-Object System.Xml.XmlNamespaceManager($trx.NameTable)
+          $ns.AddNamespace('t', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+          $outcomes = @($trx.SelectNodes('//t:UnitTestResult', $ns) | ForEach-Object { $_.outcome })
+          if ($outcomes.Count -ne 1 -or $outcomes[0] -ne 'Passed') { throw "S25.10 did not pass: $($outcomes -join ', ')" }
+      - name: Keep the rollback evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollback-s25-10
+          path: ${{ runner.temp }}/rollback-results
+          if-no-files-found: ignore
       - name: Scripted acceptance suite parses and its decision logic holds
         shell: pwsh
         run: ./tools/tests/Test-AcceptanceAuto.ps1
