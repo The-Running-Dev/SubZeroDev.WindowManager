@@ -104,6 +104,15 @@ public static class WindowCommands
                 {
                     return Outcome<CommandResult>.Fail(revealed.Error!);
                 }
+
+                // Switching desktops takes time: the handle may belong to another window by now, so the key is resolved again.
+                resolved = model.Resolve(windowKey);
+                if (!resolved.Ok)
+                {
+                    return Outcome<CommandResult>.Fail(resolved.Error!);
+                }
+
+                handle = resolved.Value!.Handle;
             }
 
             var activation = await foreground.ActivateConfirmedAsync(handle, ct).ConfigureAwait(false);

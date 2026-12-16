@@ -40,6 +40,7 @@ public sealed class WindowModelTests
         Assert.True(snapshot.Windows.Single(w => w.Key.Handle == 12).Minimised);
         Assert.Equal(CloakState.Shell, snapshot.Windows.Single(w => w.Key.Handle == 10).Cloak);
 
+        world.Facts.Remove(12);
         world.Model.Observe(new(12, ObservationKind.Destroyed));
         world.Poster.Drain();
         Assert.Equal([10, 11], world.Handles().Order());
@@ -124,6 +125,64 @@ public sealed class WindowModelTests
 
         Assert.Equal(0, wrong);
         Assert.Equal(500, kept.Select(k => k.Generation).Distinct().Count());
+    }
+
+    [Fact]
+    public void S25_2_a_late_destroyed_event_does_not_remove_the_window_that_holds_the_handle_now()
+    {
+        var world = new World();
+        world.Put(60, title: "Still here", process: 100);
+        world.Model.Observe(new(60, ObservationKind.Created));
+        world.Poster.Drain();
+        var key = world.KeyOf(60);
+
+        world.Model.Observe(new(60, ObservationKind.Destroyed));
+        world.Poster.Drain();
+
+        Assert.Equal(key, world.KeyOf(60));
+        Assert.True(world.Model.Resolve(Ref(key)).Ok);
+    }
+
+    [Fact]
+    public void S25_2_a_late_destroyed_event_for_a_reused_handle_replaces_the_old_lifetime_and_admits_the_new_one()
+    {
+        var world = new World();
+        world.Put(61, title: "Old", process: 100);
+        world.Model.Observe(new(61, ObservationKind.Created));
+        world.Poster.Drain();
+        var oldKey = world.KeyOf(61);
+
+        world.Put(61, title: "New", process: 200);
+        world.Model.Observe(new(61, ObservationKind.Destroyed));
+        world.Poster.Drain();
+
+        var newKey = world.KeyOf(61);
+        Assert.NotEqual(oldKey, newKey);
+        Assert.Equal(CoreErrorCode.WindowGone, world.Model.Resolve(Ref(oldKey)).Error!.Code);
+        Assert.Equal("New", world.Model.ResolveHandle(61).Value!.Managed!.Title);
+        Assert.Single(world.Model.Current.Windows);
+    }
+
+    [Fact]
+    public async Task S25_7_a_window_replaced_while_the_desktop_switches_is_not_activated()
+    {
+        var world = new World();
+        world.Put(62, title: "Switching", process: 100);
+        world.Model.Observe(new(62, ObservationKind.Created));
+        world.Poster.Drain();
+        var foreground = new FakeForeground();
+
+        var result = await WindowCommands.ActivateAsync(world.Model, foreground,
+            new JsonObject { ["windowKey"] = Ref(world.KeyOf(62)) }, TestContext.Current.CancellationToken,
+            reveal: (_, _) =>
+            {
+                world.Put(62, title: "Other", process: 200);
+                return Task.FromResult(Outcome.Success);
+            });
+        world.Poster.Drain();
+
+        Assert.Equal(CoreErrorCode.WindowGone, result.Error!.Code);
+        Assert.Empty(foreground.Activated);
     }
 
     [Fact]
