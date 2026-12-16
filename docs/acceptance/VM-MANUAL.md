@@ -115,8 +115,9 @@ marks acceptance passed. If setup itself fails, its error is saved at
 
 ## Gates this first pass does not finish
 
-Native taskbar progress/overlays remain unsupported (`TaskbarDecoder.Unverified`
-decodes nothing). Native notification history/identity requires separate setup;
+Native taskbar progress/overlays are decoded (`TaskbandDecoder`; the r12 VM probe
+made 10 native calls with none failing); the badge shows a generic overlay icon
+plus the description, and a person still checks it on a real button. Native notification history/identity requires separate setup;
 opening a notification panel alone is insufficient. TaskbarProbe, compiler,
 notification certificates and automated tests are not installed. Real radio,
 DDC/CI, built-in display brightness, multi-monitor DPI, Shift/failure recovery,
