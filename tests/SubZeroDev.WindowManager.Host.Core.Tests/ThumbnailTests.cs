@@ -154,6 +154,45 @@ public sealed class ThumbnailTests
         Assert.Equal(new RectInt(10, 20, 250, 155), ThumbnailPolicy.ClientPixels(10, 20, 240, 135, 1));
     }
 
+    [Theory]
+    [InlineData(240, 135, 1000, 1000, 240, 135)]
+    [InlineData(240, 135, double.PositiveInfinity, double.PositiveInfinity, 240, 135)]
+    [InlineData(240, 135, double.NaN, double.NaN, 240, 135)]
+    [InlineData(240, 135, 240, 135, 240, 135)]
+    [InlineData(240, 135, 120, double.PositiveInfinity, 120, 67.5)]
+    [InlineData(240, 135, double.PositiveInfinity, 45, 80, 45)]
+    [InlineData(240, 135, 120, 45, 80, 45)]
+    [InlineData(240, 135, 0, 100, 0, 0)]
+    [InlineData(240, 135, -5, 100, 0, 0)]
+    public void A_thumbnail_shrinks_with_its_aspect_to_fit_its_slot_and_never_grows(
+        double preferredWidth, double preferredHeight, double availableWidth, double availableHeight, double width, double height)
+    {
+        Assert.Equal((width, height), ThumbnailPolicy.Fit(preferredWidth, preferredHeight, availableWidth, availableHeight));
+    }
+
+    [Theory]
+    [InlineData(0, 135)]
+    [InlineData(240, 0)]
+    [InlineData(double.NaN, 135)]
+    public void A_thumbnail_without_a_preferred_size_takes_no_room(double preferredWidth, double preferredHeight)
+    {
+        Assert.Equal((0.0, 0.0), ThumbnailPolicy.Fit(preferredWidth, preferredHeight, 500, 500));
+    }
+
+    // The Alt+Tab strip of five 240-wide entries in a 1010 px popup: each slot is about 200 wide, and the
+    // thumbnail has to fit it or it covers the next entry (r13 acceptance screenshots).
+    [Fact]
+    public void Five_medium_thumbnails_in_a_shared_row_each_fit_their_slot()
+    {
+        var slots = Enumerable.Repeat(1010.0 / 5, 5);
+        foreach (var slot in slots)
+        {
+            var (width, height) = ThumbnailPolicy.Fit(240, 135, slot, double.PositiveInfinity);
+            Assert.True(width <= slot);
+            Assert.Equal(135.0 / 240.0, height / width, 6);
+        }
+    }
+
     [Fact]
     public void A_thumbnail_is_drawn_only_while_it_can_be_seen()
     {
