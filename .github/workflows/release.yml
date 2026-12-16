@@ -64,16 +64,16 @@ jobs:
           PREVIOUS_COMMIT: 1a22127ce2e0ee2ed6513e421b9132ce13f6cfa5
         run: |
           $source = Join-Path $env:RUNNER_TEMP 'previous-source'
-          $output = Join-Path $env:RUNNER_TEMP 'previous-release'
           git fetch --no-tags --depth 1 origin $env:PREVIOUS_COMMIT
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the previous release commit.' }
+          # The earlier build script points its samples at <root>\artifacts\packages, so it builds in its own checkout.
           git worktree add --detach $source $env:PREVIOUS_COMMIT
           if ($LASTEXITCODE -ne 0) { throw 'Could not check out the previous release commit.' }
-          & (Join-Path $source 'build/release.ps1') -Version 0.0.1-previous -Output $output
+          & (Join-Path $source 'build/release.ps1') -Version 0.0.1-previous
           if ($LASTEXITCODE -ne 0) { throw 'The previous release did not build.' }
           $results = Join-Path $env:RUNNER_TEMP 'rollback-results'
           $env:SUBZERODEV_WM_RELEASE_DIR = (Resolve-Path artifacts/release).Path
-          $env:SUBZERODEV_WM_PREVIOUS_RELEASE_DIR = (Resolve-Path (Join-Path $output 'release')).Path
+          $env:SUBZERODEV_WM_PREVIOUS_RELEASE_DIR = (Resolve-Path (Join-Path $source 'artifacts/release')).Path
           dotnet test tests/SubZeroDev.WindowManager.EndToEnd.Tests -c Release --no-build --filter "FullyQualifiedName~WindowModelTests.S25_10" --logger "console;verbosity=normal" --logger "trx;LogFileName=s25-10.trx" --results-directory $results
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # A skipped test is not a pass: the run must have executed the rollback test.
