@@ -94,7 +94,7 @@ public sealed class WindowModel : IWindowModel
     public Task SeedAsync(IReadOnlyList<nint> handles)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _poster.Post(() =>
+        var queued = _poster.Post(() =>
         {
             try
             {
@@ -116,6 +116,13 @@ public sealed class WindowModel : IWindowModel
                 done.SetException(e);
             }
         });
+
+        // A queue that is shutting down never runs the seed: fail the start rather than wait for it forever.
+        if (!queued)
+        {
+            done.SetException(new InvalidOperationException("The UI queue is shut down, so the window model cannot be seeded."));
+        }
+
         return done.Task;
     }
 
@@ -153,7 +160,9 @@ public sealed class WindowModel : IWindowModel
         {
             lock (_gate)
             {
-                var entry = _entries.Find(e => e.Key.Generation == reference.Generation);
+                var entry = reference.Generation > WindowKey.UntrackedGeneration
+                    ? _entries.Find(e => e.Key.Generation == reference.Generation)
+                    : null;
                 if (entry is null)
                 {
                     return Outcome<WindowTarget>.Fail(CoreErrorCode.WindowGone, "The window is gone.");
@@ -255,7 +264,7 @@ public sealed class WindowModel : IWindowModel
     {
         lock (_gate)
         {
-            return _entries.Find(e => e.Key == key) is { } entry ? Describe(entry) : null;
+            return key.IsTracked && _entries.Find(e => e.Key == key) is { } entry ? Describe(entry) : null;
         }
     }
 
@@ -290,7 +299,7 @@ public sealed class WindowModel : IWindowModel
     {
         lock (_gate)
         {
-            if (_entries.Find(e => e.Key == key) is not { } entry)
+            if (!key.IsTracked || _entries.Find(e => e.Key == key) is not { } entry)
             {
                 return false;
             }
@@ -656,7 +665,14 @@ public sealed class WindowModel : IWindowModel
             _publishQueued = true;
         }
 
-        _poster.Post(PublishNow);
+        if (!_poster.Post(PublishNow))
+        {
+            // Shutdown dropped the publish: clear the flag so it cannot stay "queued" for ever.
+            lock (_gate)
+            {
+                _publishQueued = false;
+            }
+        }
     }
 
     private void PublishNow()
@@ -697,7 +713,7 @@ public sealed class WindowModel : IWindowModel
                 : keys.TryGetValue(f.Owner, out var key) ? key : null;
         }
 
-        var owner = f.Owner == 0 ? (WindowKey?)null : tracked ?? new WindowKey(f.Owner, 0);
+        var owner = f.Owner == 0 ? (WindowKey?)null : tracked ?? WindowKey.Untracked(f.Owner);
         return new ManagedWindow(
             entry.Key,
             f.Fingerprint,
