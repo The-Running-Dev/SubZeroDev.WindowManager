@@ -16,7 +16,7 @@ public sealed class VersionPairTests
     private static readonly TimeSpan Startup = TimeSpan.FromSeconds(30);
 
     [Fact]
-    public async Task S25_6_a_1_1_plugin_on_a_1_0_host_is_incompatible_and_the_host_keeps_running()
+    public async Task S25_6_a_1_1_plugin_on_a_1_0_host_is_refused_and_the_host_keeps_running()
     {
         var (current, host10) = Releases();
         HostRun.RequireDesktop();
@@ -34,11 +34,13 @@ public sealed class VersionPairTests
             using var run = HostRun.Create();
             run.WriteDefaultLayout((Guid.NewGuid(), Clock, "clock"), (Guid.NewGuid(), RunningWindows, "windows"));
             run.Start(Path.Combine(scratch, "host", "SubZeroDev.WindowManager.Host.exe"));
-            var status = await run.WaitForAsync(s => HostRun.Texts(s, Clock).Count == 1
-                && PluginOf(s, RunningWindows)?["state"]?.GetValue<string>() == "Incompatible", Startup);
+            var status = await run.WaitForAsync(s => HostRun.Texts(s, Clock).Count == 1 && Refused(s), Startup);
 
-            // The 1.0 host refuses the 1.1 plugin by name and carries on: the clock beside it runs, and the host has no window model.
+            // The 1.0 host refuses the 1.1 plugin and carries on: the clock beside it runs, the refused plugin never does,
+            // and the host has no window model. The 1.0 catalog already rejects the newer manifest (health Invalid);
+            // a host that accepted the manifest would mark the plugin Incompatible on its host API range instead.
             Assert.Null(status["windowModel"]);
+            Assert.NotEqual("Running", PluginOf(status, RunningWindows)?["state"]?.GetValue<string>());
             Assert.Equal("Running", PluginOf(status, Clock)!["state"]!.GetValue<string>());
             Assert.Equal(0, await run.StopAsync());
         }
@@ -98,6 +100,13 @@ public sealed class VersionPairTests
 
     private static string? HostApiOf(string pluginDirectory) =>
         (string?)JsonNode.Parse(File.ReadAllText(Path.Combine(pluginDirectory, "plugin.json")))!["hostApi"];
+
+    private static bool Refused(JsonObject status)
+    {
+        var state = PluginOf(status, RunningWindows)?["state"]?.GetValue<string>();
+        var health = status["catalog"]?.AsArray().FirstOrDefault(c => (string?)c!["id"] == RunningWindows)?["health"]?.GetValue<string>();
+        return state == "Incompatible" || (state is null && health == "Invalid");
+    }
 
     private static JsonObject? PluginOf(JsonObject status, string id) =>
         status["plugins"]!.AsArray().FirstOrDefault(p => (string?)p!["id"] == id)?.AsObject();
