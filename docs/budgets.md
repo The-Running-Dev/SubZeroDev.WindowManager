@@ -27,6 +27,8 @@ Replacement startup (S23) is measured separately: the guardian starts with `--mo
 
 The notifications worker (S24.8) is guarded rather than budgeted: `NotificationsTests` runs it against a fake history for 10 s with nothing changing and fails when it uses 2% of a core or more. The fake now observes file changes rather than polling metadata every 100 ms; the production provider observes Windows notification events and resyncs every 60 s. The test now checks three consecutive ten-second windows in each of three fresh workers; every window must pass. See the [S24.8 investigation](acceptance/NOTIFICATION-IDLE.md) for activity traces and the separate portable comparison. The pop-up path creates no window until the first notification, so it adds nothing to host start.
 
+The 300-window idle test adds cloaked windows, which the strip does not list, so it measures tracking. `C7_hundreds_of_listed_windows_are_drawn_as_strip_buttons_and_idle_is_measured` adds the same windows listed, checks the strip drew all 300 buttons and writes `strip.json` (`drawnButtons`, `drawMs`, `hostPrivateMb`, `runningWindowsPrivateMb`, `hostIdleCpuPercent`) separately. Neither result is folded into the other, and the drawn-strip numbers have no budget until a run gives them one.
+
 The test hook that reports status writes `status.json` every 250 ms, so the idle CPU includes that work. A released build without the hook does less.
 
 The host caps .NET's gen0 budget (`runtimeconfig.template.json`), so `hostPrivateMb` does not follow the CPU's cache size.
