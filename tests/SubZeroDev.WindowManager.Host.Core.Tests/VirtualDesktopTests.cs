@@ -572,6 +572,83 @@ public sealed class VirtualDesktopTests
     }
 
     [Fact]
+    public async Task S26_6_removing_a_desktop_while_its_hidden_window_is_pinned_waits_and_never_publishes_a_window_on_a_gone_desktop()
+    {
+        using var world = new World();
+        world.Put(1, "A");
+        world.Put(2, "B");
+        await world.StartAsync();
+        var first = world.Set.CurrentId;
+        var second = world.Set.Create(null).Value;
+        var key = world.KeyOf(2);
+        await world.Pump(world.Set.MoveAsync(key, second, Ct));
+        world.Changes.Clear();
+        world.Effects.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The pin is filed and its show is in flight when the removal arrives.
+        var pinning = world.Set.PinToAllAsync(key, true, Ct);
+        var removing = world.Set.RemoveAsync(second, Ct);
+        await world.Pump(Task.Delay(20, Ct));
+
+        Assert.False(pinning.IsCompleted);
+        Assert.False(removing.IsCompleted);
+        var midway = world.Model.Lookup(key)!;
+        Assert.True(midway.Pinned);
+        Assert.True(midway.ShellHidden);
+        Assert.Equal(second, midway.Desktop);
+        Assert.Equal(2, world.Set.Desktops.Count);
+
+        world.Effects.Gate.SetResult();
+        Assert.True((await world.Pump(pinning)).Ok);
+        Assert.True((await world.Pump(removing)).Ok);
+
+        var window = world.Model.Current.Windows.Single(w => w.Key.Handle == 2);
+        Assert.True(window.PinnedToAll);
+        Assert.True(window.Visible);
+        Assert.False(window.ShellHidden);
+        Assert.Equal(first, window.DesktopId);
+        Assert.Single(world.Set.Desktops);
+        Assert.Empty(world.Journal.Handles());
+        Assert.NotEmpty(world.Changes);
+        Assert.All(world.Changes, snapshot =>
+        {
+            var known = snapshot.DesktopsOrDefault.Desktops.Select(d => d.Id).ToHashSet();
+            Assert.All(snapshot.Windows, w => Assert.Contains(w.DesktopId, known));
+        });
+    }
+
+    [Fact]
+    public async Task S26_6_a_pin_that_fails_to_show_the_window_leaves_it_unpinned_and_a_later_removal_still_refiles_it()
+    {
+        using var world = new World();
+        world.Put(1, "A");
+        world.Put(2, "B");
+        await world.StartAsync();
+        var first = world.Set.CurrentId;
+        var second = world.Set.Create(null).Value;
+        var key = world.KeyOf(2);
+        await world.Pump(world.Set.MoveAsync(key, second, Ct));
+        world.Effects.ShowAllFails = false;
+        world.Effects.Before = plan =>
+        {
+            if (plan.Show.Count > 0)
+            {
+                world.Facts.Remove(2);
+            }
+        };
+
+        var pinned = await world.Pump(world.Set.PinToAllAsync(key, true, Ct));
+
+        Assert.Equal(CoreErrorCode.WindowGone, pinned.Error!.Code);
+        Assert.DoesNotContain(world.Model.Current.Windows, w => w.Key.Handle == 2);
+        world.Effects.Before = null;
+        Assert.True((await world.Pump(world.Set.RemoveAsync(second, Ct))).Ok);
+        Assert.Equal(first, world.Set.CurrentId);
+        Assert.Equal([1], world.Handles());
+        Assert.Empty(world.Journal.Handles());
+    }
+
+    [Fact]
     public async Task S26_6_close_posts_a_request_and_a_stale_reference_does_nothing()
     {
         using var world = new World();
@@ -1127,7 +1204,11 @@ public sealed class VirtualDesktopTests
     {
         private readonly Queue<Action> _queue = new();
 
-        public void Post(Action action) => _queue.Enqueue(action);
+        public bool Post(Action action)
+        {
+            _queue.Enqueue(action);
+            return true;
+        }
 
         public void Drain()
         {

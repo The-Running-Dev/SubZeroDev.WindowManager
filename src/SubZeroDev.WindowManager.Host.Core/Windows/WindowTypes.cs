@@ -3,7 +3,21 @@ using System.Globalization;
 namespace SubZeroDev.WindowManager.Host.Core;
 
 /// <summary>A window's lifetime identity: the handle plus the generation the model assigned when it admitted it (I26).</summary>
-public readonly record struct WindowKey(nint Handle, long Generation);
+/// <remarks>
+/// The model numbers generations from 1, so generation 0 is never a window's lifetime: <see cref="Untracked"/> is how an
+/// owner the model does not track is named, and such a key resolves to nothing.
+/// </remarks>
+public readonly record struct WindowKey(nint Handle, long Generation)
+{
+    /// <summary>The generation no admitted window has.</summary>
+    public const long UntrackedGeneration = 0;
+
+    /// <summary>True for a key the model assigned; false for <see cref="Untracked"/> and a default key.</summary>
+    public bool IsTracked => Generation > UntrackedGeneration;
+
+    /// <summary>Names a window the model does not track (an owner that was never admitted); it never matches an entry.</summary>
+    public static WindowKey Untracked(nint handle) => new(handle, UntrackedGeneration);
+}
 
 /// <summary>What must still hold for a handle to be the same window: process, process start, thread and class.</summary>
 public readonly record struct WindowFingerprint(int ProcessId, long ProcessStartTicks, int ThreadId, string ClassName);
@@ -181,7 +195,8 @@ public interface IWindowTracker
 /// <summary>Runs work on the shell's UI thread, in order.</summary>
 public interface IUiPoster
 {
-    void Post(Action action);
+    /// <summary>Queues <paramref name="action"/>; false when the queue no longer accepts work (it is shutting down) and the action will never run.</summary>
+    bool Post(Action action);
 }
 
 public interface IWindowModel

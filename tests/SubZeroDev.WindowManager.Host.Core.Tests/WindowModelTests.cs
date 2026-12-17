@@ -547,6 +547,119 @@ public sealed class WindowModelTests
         Assert.Equal(CoreErrorCode.CommandFailed, both.Error!.Code);
     }
 
+    [Fact]
+    public void S25_2_an_untracked_owner_is_named_by_a_generation_zero_key_that_never_resolves()
+    {
+        var world = new World();
+        world.Put(131, title: "Child", owner: 130);
+        world.Model.Observe(new(131, ObservationKind.Created));
+        world.Poster.Drain();
+
+        var owner = world.Model.Current.Windows.Single().Owner!.Value;
+        Assert.Equal(WindowKey.Untracked(130), owner);
+        Assert.False(owner.IsTracked);
+        Assert.Equal(CoreErrorCode.WindowGone, world.Model.Resolve(Ref(owner)).Error!.Code);
+        Assert.Equal(CoreErrorCode.WindowGone, world.Model.Resolve(new WindowReference(Epoch, 0).ToString()).Error!.Code);
+        Assert.Null(world.Model.Lookup(owner));
+        Assert.False(world.Model.FileOn(owner, WindowModel.DefaultDesktop));
+
+        world.Put(130, title: "Parent");
+        world.Model.Observe(new(130, ObservationKind.Created));
+        world.Poster.Drain();
+
+        var child = world.Model.Current.Windows.Single(w => w.Key.Handle == 131);
+        Assert.Equal(world.KeyOf(130), child.Owner);
+        Assert.True(child.Owner!.Value.IsTracked);
+        Assert.True(world.Model.Resolve(Ref(child.Owner.Value)).Ok);
+    }
+
+    [Fact]
+    public void S25_2_a_new_run_of_the_host_refuses_every_reference_of_the_old_run_even_when_generations_repeat()
+    {
+        var facts = new FakeFacts();
+        facts.Items[10] = new WindowFacts(new WindowFingerprint(1, 10, 1, "Cls"), "Old run", null, null, 0, "\\\\.\\DISPLAY1",
+            true, CloakState.None, false, false, false, false, false, false);
+        facts.Items[11] = facts.Items[10] with { Title = "New run" };
+        var oldPoster = new FakePoster();
+        var oldRun = new WindowModel(facts, oldPoster, Epoch);
+        oldRun.Observe(new(10, ObservationKind.Created));
+        oldPoster.Drain();
+        var oldKey = oldRun.Current.Windows.Single().Key;
+
+        // The restarted host numbers its generations from 1 again; window 11 gets the number window 10 had.
+        var newPoster = new FakePoster();
+        var newRun = new WindowModel(facts, newPoster, Epoch + 1);
+        newRun.Observe(new(11, ObservationKind.Created));
+        newPoster.Drain();
+        var newKey = newRun.Current.Windows.Single().Key;
+
+        Assert.Equal(oldKey.Generation, newKey.Generation);
+        Assert.Equal(CoreErrorCode.StaleWindowReference, newRun.Resolve(Ref(oldKey)).Error!.Code);
+        Assert.Equal((nint)11, newRun.Resolve(new WindowReference(Epoch + 1, newKey.Generation).ToString()).Value!.Handle);
+        Assert.NotEqual(new WindowModel(facts, new FakePoster()).Epoch, new WindowModel(facts, new FakePoster()).Epoch);
+    }
+
+    [Fact]
+    public void S25_2_a_worker_restart_keeps_the_keys_of_every_window_the_host_still_tracks()
+    {
+        var world = new World();
+        world.Put(70, title: "A", process: 1);
+        world.Put(71, title: "B", process: 2);
+        world.Model.Observe(new(70, ObservationKind.Created));
+        world.Model.Observe(new(71, ObservationKind.Created));
+        world.Poster.Drain();
+        var before = world.Model.Current.Windows.ToDictionary(w => w.Key.Handle, w => Ref(w.Key));
+
+        // The worker restarts and asks again: the host re-publishes without re-admitting anything.
+        world.Model.Observe(new(0, ObservationKind.Rescan));
+        world.Poster.Drain();
+
+        Assert.Equal(before, world.Model.Current.Windows.ToDictionary(w => w.Key.Handle, w => Ref(w.Key)));
+        Assert.All(before.Values, reference => Assert.True(world.Model.Resolve(reference).Ok));
+
+        // A window that went while the worker was down is gone for its stale reference, and the other keeps working.
+        world.Facts.Remove(70);
+        world.Model.Observe(new(70, ObservationKind.Destroyed));
+        world.Poster.Drain();
+        Assert.Equal(CoreErrorCode.WindowGone, world.Model.Resolve(before[70]).Error!.Code);
+        Assert.True(world.Model.Resolve(before[71]).Ok);
+    }
+
+    [Fact]
+    public async Task S25_10_a_seed_on_a_queue_that_has_shut_down_fails_instead_of_waiting_for_ever()
+    {
+        var world = new World();
+        world.Put(80, title: "Late");
+        world.Poster.Closed = true;
+
+        var seed = world.Model.SeedAsync([80]);
+
+        Assert.True(seed.IsFaulted);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => seed);
+        Assert.Empty(world.Model.Current.Windows);
+    }
+
+    [Fact]
+    public void S25_8_a_publish_dropped_by_shutdown_does_not_stop_later_publishes()
+    {
+        var world = new World();
+        world.Put(81, title: "First");
+        world.Model.Observe(new(81, ObservationKind.Created));
+        world.Poster.Closed = true;
+
+        // The observation was queued before shutdown, so it still runs; the publish it asks for is refused.
+        world.Poster.Drain();
+        Assert.Empty(world.Changes);
+
+        world.Poster.Closed = false;
+        world.Put(82, title: "Second");
+        world.Model.Observe(new(82, ObservationKind.Created));
+        world.Poster.Drain();
+
+        Assert.Equal([81, 82], world.Handles().Order());
+        Assert.Single(world.Changes);
+    }
+
     private static string Ref(WindowKey key) => new WindowReference(Epoch, key.Generation).ToString();
 
     private sealed class World
@@ -607,7 +720,19 @@ public sealed class WindowModelTests
     {
         private readonly Queue<Action> _queue = new();
 
-        public void Post(Action action) => _queue.Enqueue(action);
+        /// <summary>True once the queue refuses work, as a dispatcher does after shutdown; what is already queued still runs on <see cref="Drain"/>.</summary>
+        public bool Closed { get; set; }
+
+        public bool Post(Action action)
+        {
+            if (Closed)
+            {
+                return false;
+            }
+
+            _queue.Enqueue(action);
+            return true;
+        }
 
         public void Drain()
         {
