@@ -89,6 +89,37 @@ jobs:
           name: rollback-s25-10
           path: ${{ runner.temp }}/rollback-results
           if-no-files-found: ignore
+      - name: The host API version pairs run from packaged binaries (S25.6)
+        shell: pwsh
+        env:
+          # The commit before S24 raised the host API to 1.1: the last release whose host provides host API 1.0.
+          HOST10_COMMIT: de683c60a24b15df7533ba74ce0eb9d735bfe95b
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'host10-source'
+          git fetch --no-tags --depth 1 origin $env:HOST10_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the host API 1.0 commit.' }
+          git worktree add --detach $source $env:HOST10_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the host API 1.0 commit.' }
+          & (Join-Path $source 'build/release.ps1') -Version 0.0.1-host10
+          if ($LASTEXITCODE -ne 0) { throw 'The host API 1.0 release did not build.' }
+          $results = Join-Path $env:RUNNER_TEMP 'pairs-results'
+          $env:SUBZERODEV_WM_RELEASE_DIR = (Resolve-Path artifacts/release).Path
+          $env:SUBZERODEV_WM_HOST10_RELEASE_DIR = (Resolve-Path (Join-Path $source 'artifacts/release')).Path
+          dotnet test tests/SubZeroDev.WindowManager.EndToEnd.Tests -c Release --no-build --filter "FullyQualifiedName~VersionPairTests" --logger "console;verbosity=normal" --logger "trx;LogFileName=s25-6.trx" --results-directory $results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A skipped test is not a pass: both pairs must have run.
+          $trx = [xml](Get-Content (Join-Path $results 's25-6.trx') -Raw)
+          $ns = New-Object System.Xml.XmlNamespaceManager($trx.NameTable)
+          $ns.AddNamespace('t', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
+          $outcomes = @($trx.SelectNodes('//t:UnitTestResult', $ns) | ForEach-Object { $_.outcome })
+          if ($outcomes.Count -ne 2 -or @($outcomes | Where-Object { $_ -ne 'Passed' }).Count -ne 0) { throw "S25.6 pairs did not both pass: $($outcomes -join ', ')" }
+      - name: Keep the version pair evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-pairs-s25-6
+          path: ${{ runner.temp }}/pairs-results
+          if-no-files-found: ignore
       - name: Scripted acceptance suite parses and its decision logic holds
         shell: pwsh
         run: ./tools/tests/Test-AcceptanceAuto.ps1
