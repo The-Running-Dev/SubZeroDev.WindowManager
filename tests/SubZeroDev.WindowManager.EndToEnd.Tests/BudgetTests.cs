@@ -182,7 +182,34 @@ public sealed partial class BudgetTests
         }
     }
 
-    private static async Task<Dictionary<string, double>> MeasureWithWindowsOnceAsync()
+    /// <summary>
+    /// Slice S25.11 / C7: the same three hundred windows, but listed, so the running-windows strip draws a button for
+    /// each. Tracking cost is measured above with cloaked windows; this measures the drawing on top of it, and fails
+    /// when the strip does not draw every window. No budget column exists for it yet: <c>strip.json</c> carries the
+    /// numbers to set one from, and <c>measure</c> mode records them.
+    /// </summary>
+    [Fact]
+    public async Task C7_hundreds_of_listed_windows_are_drawn_as_strip_buttons_and_idle_is_measured()
+    {
+        var mode = Environment.GetEnvironmentVariable(ModeVariable);
+        if (mode is not ("measure" or "reference" or "ci"))
+        {
+            Assert.Skip($"Set {ModeVariable} to measure, reference or ci to measure the strip drawing {Windows} windows.");
+        }
+
+        HostRun.RequireDesktop();
+        var runs = new List<Dictionary<string, double>>();
+        for (var i = 0; i < Runs(3); i++)
+        {
+            runs.Add(await MeasureWithWindowsOnceAsync(strip: true));
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"run {i + 1}: " + string.Join(", ", runs[^1].Select(pair => $"{pair.Key}={pair.Value:0.##}")));
+        }
+
+        Write(Summarise(runs, ["drawnButtons", "drawMs", "hostPrivateMb", "runningWindowsPrivateMb", "hostIdleCpuPercent"], null), "strip.json");
+    }
+
+    private static async Task<Dictionary<string, double>> MeasureWithWindowsOnceAsync(bool strip = false)
     {
         using var run = HostRun.Create();
         run.WriteDefaultLayout((Guid.NewGuid(), Clock, "clock", null), (Guid.NewGuid(), RunningWindows, "windows", RunningWindowsTests.PerWindow()), (Guid.NewGuid(), Launcher, "launcher", null));
@@ -191,9 +218,19 @@ public sealed partial class BudgetTests
         using var host = Process.GetProcessById((int)status["hostPid"]!);
         var privateBefore = Megabytes(host.PrivateMemorySize64);
 
-        // Cloaked, as windows on other desktops are: tracked and published, but not drawn as three hundred strip buttons.
-        Synthetic(run, "add", Windows, strip: false);
-        status = await run.WaitForAsync(s => (int?)s["windowModel"]?["synthetic"] == Windows, Startup);
+        // Cloaked by default, as windows on other desktops are: tracked and published, but not drawn as three hundred
+        // strip buttons. Listed (strip: true) they are drawn, and the buttons are counted.
+        var buttonsBefore = StripButtons(status);
+        var drawing = Stopwatch.StartNew();
+        Synthetic(run, "add", Windows, strip);
+        status = await run.WaitForAsync(s => (int?)s["windowModel"]?["synthetic"] == Windows
+            && (!strip || StripButtons(s) >= buttonsBefore + Windows), Startup);
+        var drawn = StripButtons(status) - buttonsBefore;
+        var drawingMs = drawing.Elapsed.TotalMilliseconds;
+        if (strip)
+        {
+            Assert.Equal(Windows, drawn);
+        }
 
         host.Refresh();
         var settle = await SettleAsync(host);
@@ -218,6 +255,9 @@ public sealed partial class BudgetTests
         {
             ["hostIdleCpuPercent"] = (host.TotalProcessorTime - cpuBefore).TotalMilliseconds / wall.Elapsed.TotalMilliseconds * 100,
             ["hostPrivateMb"] = Megabytes(host.PrivateMemorySize64),
+            ["runningWindowsPrivateMb"] = WorkerMegabytes(status, RunningWindows),
+            ["drawnButtons"] = drawn,
+            ["drawMs"] = drawingMs,
         };
         Assert.Equal(0, await run.StopAsync());
         return measured;
@@ -378,6 +418,11 @@ public sealed partial class BudgetTests
 
     private static JsonObject? Contribution(JsonObject status, string plugin) =>
         status["contributions"]!.AsArray().FirstOrDefault(c => (string?)c!["plugin"] == plugin)?.AsObject();
+
+    /// <summary>The visible buttons the running-windows strip draws for a window.</summary>
+    private static int StripButtons(JsonObject status) =>
+        Contribution(status, RunningWindows)?["interactive"]?.AsArray()
+            .Count(e => (string?)e!["kind"] == "button" && e["itemKey"] is not null && e["visible"]?.GetValue<bool>() == true) ?? 0;
 
     private static JsonObject? Item(JsonObject status, string key) =>
         Contribution(status, RunningWindows)?["interactive"]?.AsArray()
