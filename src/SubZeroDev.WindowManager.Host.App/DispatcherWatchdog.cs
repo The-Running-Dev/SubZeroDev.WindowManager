@@ -58,7 +58,7 @@ internal sealed class DispatcherWatchdog : IDisposable
                 }
 
                 // A probe that never runs is the longest stall of all, so it is measured as it waits.
-                while (await Task.WhenAny(ran.Task, Task.Delay(Threshold * 20, token)).ConfigureAwait(false) != ran.Task)
+                while (!await WaitForProbeAsync(ran.Task, token).ConfigureAwait(false))
                 {
                     token.ThrowIfCancellationRequested();
                     Interlocked.Exchange(ref _lastStallUtcMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -74,6 +74,21 @@ internal sealed class DispatcherWatchdog : IDisposable
         }
         catch (ObjectDisposedException)
         {
+        }
+    }
+
+    private static async Task<bool> WaitForProbeAsync(Task probe, CancellationToken token)
+    {
+        try
+        {
+            // WaitAsync cancels its timeout when the probe completes. Task.WhenAny with
+            // Task.Delay left forty live timeout timers per second on an idle dispatcher.
+            await probe.WaitAsync(Threshold * 20, token).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
         }
     }
 

@@ -1,0 +1,35 @@
+{
+  "SchemaVersion": 1,
+  "Name": "WindowManager VM acceptance",
+  "Packages": {
+    "bundle": "artifacts/bundle.zip",
+    "bootstrap": "artifacts/Start-AcceptanceVM.ps1",
+    "suite": "artifacts/suite.zip"
+  },
+  "Steps": [
+    {
+      "Id": "coexistence",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/windowmanager.ps1",
+      "TimeoutSeconds": 3600
+    },
+    {
+      "Id": "replacement",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/windowmanager.ps1",
+      "TimeoutSeconds": 3600,
+      "FreshSignIn": true,
+      "ShellProcess": "SubZeroDev.WindowManager.exe"
+    },
+    {
+      "Id": "restored",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/windowmanager.ps1",
+      "TimeoutSeconds": 900,
+      "FreshSignIn": true
+    }
+  ]
+}

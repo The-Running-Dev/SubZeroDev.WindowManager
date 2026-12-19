@@ -9,6 +9,7 @@ $tools = Join-Path $repo 'tools'
 $modules = Join-Path $tools 'acceptance'
 $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
+    (Join-Path $modules 'Extended.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -49,7 +50,7 @@ foreach ($file in $files) {
     $modern = @($tokens | Where-Object { @('AndAnd', 'OrOr', 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionDot', 'QuestionMark', 'QuestionLBracket') -contains $_.Kind.ToString() })
     if ($modern.Count) { throw "$file uses PowerShell 7-only syntax ($($modern[0].Kind) at line $($modern[0].Extent.StartLineNumber)); the guest runs Windows PowerShell 5.1." }
 }
-Pass 'all four scripts parse and avoid PowerShell 7-only operators.'
+Pass 'all acceptance scripts parse and avoid PowerShell 7-only operators.'
 
 $defined = @{}
 foreach ($file in $files) {
@@ -68,6 +69,61 @@ foreach ($file in $files) {
 }
 if ($unknown.Count) { throw ("Commands that are neither defined nor installed:`n" + ($unknown -join "`n")) }
 Pass 'every command the scripts call is defined in them or installed.'
+
+# Exercise the actual fixture setup and rollback on isolated files. No native
+# input or host is involved, and an existing layout must survive byte for byte.
+. (Join-Path $modules 'Extended.ps1')
+. (Join-Path $modules 'Logic.ps1')
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-layout-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'layouts')) | Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'results')) | Out-Null
+$script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+$script:Acc = [pscustomobject]@{ DataRoot=$fixtureRoot; Install=$repo; Results=(Join-Path $fixtureRoot 'results') }
+$layoutPath = Join-Path $fixtureRoot 'layouts/subzerodev.default.json'
+try {
+    Set-AcceptanceDesktopLayout
+    $fixture = Get-Content -LiteralPath $layoutPath -Raw | ConvertFrom-Json
+    Assert-Equal $fixture.id 'subzerodev.default' 'fixture overrides the actually selected default layout'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.desktop-icons') 'fixture includes desktop icons'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.running-windows') 'fixture preserves the replacement taskbar'
+    Restore-AcceptanceDesktopLayout
+    Assert-True (-not (Test-Path -LiteralPath $layoutPath)) 'a previously absent default is absent after rollback'
+    $original = [byte[]]@(123,32,34,111,119,110,101,114,34,58,34,98,101,110,34,125,10)
+    [IO.File]::WriteAllBytes($layoutPath, $original)
+    Set-AcceptanceDesktopLayout
+    $rejected = $false
+    try { Set-AcceptanceDesktopLayout } catch { $rejected = $_.Exception.Message -like '*not been restored*' }
+    Assert-True $rejected 'fixture refuses to overwrite an outstanding restoration record'
+    Restore-AcceptanceDesktopLayout
+    Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layoutPath))) ([Convert]::ToBase64String($original)) 'original saved layout is restored byte for byte'
+} finally { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+Pass 'the real desktop fixture selects the active layout, preserves the taskbar and restores absent/existing layouts.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    $probeRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-fallback-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($probeRoot) | Out-Null
+    $script:Acc = [pscustomobject]@{ DataRoot=$probeRoot }
+    $settingsPath = Join-Path $probeRoot 'settings.json'
+    $settingsBefore = '{"schemaVersion":1,"plugins":{"subzerodev.switcher":{"enabled":true}}}'
+    [IO.File]::WriteAllText($settingsPath, $settingsBefore)
+    $script:RestartStates = @()
+    function Restart-AcceptanceShell {
+        $script:RestartStates += (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).plugins.'subzerodev.switcher'.enabled
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition) $true }
+    function Start-FixtureWindow { throw 'fixture-failure-sentinel' }
+    function Stop-Fixtures { }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail) }
+    try {
+        $failed = $false
+        try { Invoke-ProbeSwitcherFallback } catch { $failed = $_.Exception.Message -eq 'fixture-failure-sentinel' }
+        Assert-True $failed 'fixture failure propagates instead of passing fallback'
+        Assert-Equal ($script:RestartStates -join ',') 'False,True' 'actual fallback entry point restarts after disabling and restoring settings'
+        Assert-Equal ([IO.File]::ReadAllText($settingsPath)) $settingsBefore 'fallback restores exact settings even when a native fixture fails'
+    } finally { Remove-Item -LiteralPath $probeRoot -Recurse -Force }
+}
+Pass 'fallback entry point applies enablement through restarts and restores settings on failure.'
 
 foreach ($file in $files) {
     $text = [IO.File]::ReadAllText($file)
@@ -232,14 +288,170 @@ Pass 'Get-TraceFacts reads the host trace, live or finished.'
 $baseline = [pscustomobject]@{ Readiness = $true; NativeCalls = 2; FailedCalls = 0; SequencesEnded = 1 }
 $ok = Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline $baseline
 Assert-Equal $ok.Verdict 'Inconclusive' 'the transport verdict is never a Pass on its own'
-Assert-True ($ok.Reason -match 'match the Explorer baseline') 'a matching baseline is stated'
+Assert-True ($ok.Reason -match 'button badge text was not observed') 'a matching baseline alone cannot prove badges'
 $mismatch = Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline ([pscustomobject]@{ Readiness = $true; NativeCalls = 10; FailedCalls = 0; SequencesEnded = 1 })
 Assert-True ($mismatch.Reason -match 'differs from the Explorer baseline in native call count') 'a baseline mismatch is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $null -TraceFailedInLog $false -Baseline $baseline).Reason -match 'no host trace file') 'a missing trace is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $true -Baseline $baseline).Reason -match 'TaskbarTraceFailed') 'a failed trace start is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline $null).Reason -match 'no Explorer baseline') 'a missing baseline is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $empty -Trace $live -TraceFailedInLog $false -Baseline $baseline).Reason -match 'no log') 'an empty probe log is named'
-Pass 'Get-TaskbarTransportVerdict never passes and names every reason.'
+$badges = @('17%', '61%', 'Taskbar probe warning', 'Taskbar probe information')
+Assert-Equal (Get-TaskbarTransportVerdict -Probe $probe -Trace $live -Baseline $baseline -BadgeText $badges).Verdict 'Pass' 'native comparison and observed badges'
+foreach ($missingBadge in $badges) {
+    Assert-Equal (Get-TaskbarTransportVerdict -Probe $probe -Trace $live -Baseline $baseline -BadgeText @($badges | Where-Object { $_ -ne $missingBadge })).Verdict 'Inconclusive' "missing $missingBadge"
+}
+$unclean = Get-TaskbarProbeFacts -Lines @($probeLog | Where-Object { $_ -notmatch ' run=1 end ' })
+Assert-Equal (Get-TaskbarTransportVerdict -Probe $unclean -Trace $live -Baseline $baseline -BadgeText $badges).Verdict 'Inconclusive' 'visible badges do not excuse missing cleanup'
+Pass 'Taskbar acceptance requires native comparison, cleanup, trace and every observed badge.'
+
+# Real bitmap pixels: borders, a stale first frame and unrelated colours cannot
+# stand in for the known fixture paint or its subsequent repaint.
+Add-Type -AssemblyName System.Drawing
+$bitmap = New-Object Drawing.Bitmap 160, 100
+$graphics = [Drawing.Graphics]::FromImage($bitmap)
+try {
+    $graphics.Clear([Drawing.Color]::Black)
+    $graphics.DrawRectangle([Drawing.Pens]::White, 0, 0, 159, 99)
+    Assert-Equal (Get-BitmapColourRatio $bitmap 'Plum') 0 'empty bordered popup is not a thumbnail'
+    $graphics.FillRectangle([Drawing.Brushes]::Plum, 20, 20, 120, 60)
+    Assert-True ((Get-BitmapColourRatio $bitmap 'Plum') -ge 0.05) 'fixture paint is detected'
+    Assert-Equal (Get-BitmapColourRatio $bitmap 'DeepSkyBlue') 0 'stale frame is not an update'
+    $graphics.Clear([Drawing.Color]::DeepSkyBlue)
+    Assert-True ((Get-BitmapColourRatio $bitmap 'DeepSkyBlue') -ge 0.05 -and (Get-BitmapColourRatio $bitmap 'Plum') -lt 0.01) 'source repaint replaces old paint'
+}
+finally { $graphics.Dispose(); $bitmap.Dispose() }
+Pass 'Thumbnail checks reject empty and stale frames.'
+
+# Capture coexistence only after the workers have had the stability wait to start.
+# Boundary mocks ensure this entry-point test never touches the real desktop.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $script:Soaked = $false
+    $script:Captured = 0
+    $script:PanelVerdict = ''
+    function Start-WindowManager { @{ Ready = $true; Since = [DateTimeOffset]::UtcNow } }
+    function Get-Process { param($Name, $ErrorAction) @{ Id = 1 } }
+    function Get-HostProcessIds { 7 }
+    function Start-Sleep { param($Seconds) $script:Soaked = $true }
+    function Get-HostWindows {
+        Assert-True $script:Soaked 'host windows are inspected after the stability wait'
+        @{ Title = 'SubZeroDev.WindowManager panel' }
+    }
+    function Save-Screen {
+        Assert-True $script:Soaked 'screenshot is captured after the stability wait'
+        $script:Captured++
+        'mock.png'
+    }
+    function Save-WindowDump { 'mock.json' }
+    function Get-HostProblems { param($Since) @() }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+        if ($Check -eq 'panels-visible') { $script:PanelVerdict = $Verdict }
+    }
+    Assert-True (Invoke-ProbeCoexistence -SoakSeconds 30) 'coexistence entry point completes'
+    Assert-Equal $script:Captured 1 'one settled screenshot'
+    Assert-Equal $script:PanelVerdict 'Inconclusive' 'capture timing does not turn an unreviewed picture into a pass'
+}
+Pass 'Coexistence entry point captures appearance after its stability wait.'
+
+# Run the taskbar probe entry point with process/window/UIA boundaries mocked.
+# A console window enumerates before the actual GUI window, reproducing r16's
+# missing shutdown record when the class filter is removed. No native input runs.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $badgeFunction = $asts[(Join-Path $modules 'Common.ps1')].FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-TaskbarProbeBadgeText' }, $true)[0]
+    . ([scriptblock]::Create($badgeFunction.Extent.Text))
+    function Get-UiaItems {
+        @(
+            [pscustomobject]@{ Type = 'Button'; Name = 'Taskbar probe | F5 repeat'; Left = 10; Top = 10; Right = 110; Bottom = 40 },
+            [pscustomobject]@{ Type = 'Text'; Name = '17%'; Left = 80; Top = 10; Right = 100; Bottom = 20 },
+            [pscustomobject]@{ Type = 'Text'; Name = '61%'; Left = 180; Top = 10; Right = 200; Bottom = 20 }
+        )
+    }
+    Assert-Equal (@(Get-TaskbarProbeBadgeText 5) -join ',') '17%' 'another button percentage does not count'
+    Add-Type -TypeDefinition 'public static class WmAcc { public static long Closed, Posted; public static void Close(long handle) { Closed = handle; } public static void PostKey(long handle, int key) { Posted = handle; } }'
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-probe-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'mock'; }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    try {
+        [IO.File]::WriteAllText((Join-Path $scratch 'TaskbarProbe.exe'), 'mock')
+        [IO.File]::WriteAllText((Join-Path $scratch 'trace'), 'mock')
+        [IO.File]::WriteAllText((Join-Path $scratch 'taskbar-baseline.json'), ($probe | ConvertTo-Json))
+        function Start-Process {
+            $p = [pscustomobject]@{ Id = 7 }
+            $p | Add-Member ScriptMethod WaitForExit { param($Milliseconds) return $true }
+            return $p
+        }
+        function Get-TopWindows { param($ProcessId, $ClassName)
+            @([pscustomobject]@{ Handle = 99; ClassName = 'ConsoleWindowClass' }, [pscustomobject]@{ Handle = 42; ClassName = 'SubZeroDev.TaskbarProbe' }) | Where-Object { -not $ClassName -or $_.ClassName -eq $ClassName }
+        }
+        function Wait-Until { param($TimeoutMs, $PollMs, $Condition) & $Condition }
+        function Read-SharedLines { param($Path)
+            if ($Path -eq (Join-Path $scratch 'trace')) { return $traceLines }
+            if ([WmAcc]::Closed -eq 42) { return $probeLog }
+            return @($probeLog | Where-Object { $_ -notmatch ' run=1 end ' })
+        }
+        function Get-Stamp { 'stamp' }
+        function Get-HostWindows { [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel 1' } }
+        function Get-TaskbarProbeBadgeText { $badges }
+        function Save-Screen { 'mock.png' }
+        function Save-UiaDump { 'mock-uia.json' }
+        function Get-HostLogLines { @() }
+        function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+            Assert-Equal $Verdict 'Pass' "taskbar entry point: $Detail"
+            Assert-Equal @($Evidence).Count 11 'log, final screenshot, four paired badge captures and trace'
+        }
+        Invoke-ProbeTaskbarTransport -Mode Host -TracePath (Join-Path $scratch 'trace')
+        Assert-Equal ([WmAcc]::Closed) 42 'close the GUI window, not the console'
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Taskbar entry point selects the native GUI window and records badges before closing.'
+
+# Exercise hover timing and repaint decisions through the actual probe, with no
+# windows or input on the development desktop. The first frame is deliberately blank.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    function Start-FixtureWindow { [pscustomobject]@{ Handle = 42; Title = 'fixture' } }
+    function Start-Sleep { param($Seconds, $Milliseconds) }
+    function Stop-Fixtures { }
+    function Find-UiaItem { [pscustomobject]@{ Left = 10; Top = 10; Right = 110; Bottom = 40 } }
+    function Get-Center { [pscustomobject]@{ X = 60; Y = 25 } }
+    function Move-MouseTo { $script:Moves++ }
+    function Get-HostWindows {
+        [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel 1'; Left = 0; Top = 700 }
+        if ($script:Moves -ge 3 -and $script:Moves -lt 5) { [pscustomobject]@{ Handle = 6; Title = 'preview' } }
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition)
+        for ($poll = 0; $poll -lt 3; $poll++) { $result = & $Condition; if ($result) { return $result } }
+    }
+    function Get-RegionColourRatio { param($Window, $Colour)
+        if ([WmAcc]::Posted -eq 0) {
+            $script:PaintPolls++
+            if ($script:PaintPolls -gt 1 -and $Colour -eq 'Plum') { return 0.2 }
+        }
+        elseif ($script:Repaint -and $Colour -eq 'DeepSkyBlue') { return 0.2 }
+        elseif (-not $script:Repaint -and $Colour -eq 'Plum') { return 0.2 }
+        return 0
+    }
+    function Save-Screen { 'mock.png' }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence) $script:Observed[$Check] = $Verdict }
+    foreach ($repaint in @($true, $false)) {
+        $script:Repaint = $repaint; $script:Moves = 0; $script:PaintPolls = 0; $script:Observed = @{}; [WmAcc]::Posted = 0
+        Invoke-ProbeHover
+        Assert-True ($script:PaintPolls -ge 2) 'hover waits past the initial blank frame'
+        Assert-Equal $script:Observed['preview-shows-live-picture'] 'Pass' 'painted frame is required'
+        Assert-Equal $script:Observed['preview-updates-while-open'] $(if ($repaint) { 'Pass' } else { 'Fail' }) 'stale thumbnail must fail'
+        Assert-Equal $script:Observed['preview-closes'] 'Pass' 'pointer exit closes preview'
+    }
+    function Start-FixtureWindow { throw 'simulated capture failure' }
+    function Send-KeyUp { param($Name) $script:Released = $Name }
+    $script:Released = ''
+    try { Invoke-ProbeAltTab; throw 'expected simulated failure' }
+    catch { Assert-Equal $_.Exception.Message 'simulated capture failure' 'original failure is preserved' }
+    Assert-Equal $script:Released 'ALT' 'Alt is released after a probe error'
+}
+Pass 'Hover entry point waits for paint, rejects stale content and Alt+Tab releases its modifier on error.'
 
 $wins = @(
     [pscustomobject]@{ Handle = 10; Visible = $true }, [pscustomobject]@{ Handle = 20; Visible = $true },

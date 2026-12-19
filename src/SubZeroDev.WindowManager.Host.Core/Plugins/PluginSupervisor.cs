@@ -614,11 +614,8 @@ public sealed class PluginSupervisor : IPluginSupervisor, IAsyncDisposable
     private async Task<string?> HeartbeatAsync(WorkerChannel channel, CancellationToken ct)
     {
         var check = TimeSpan.FromMilliseconds(Math.Min(1000, _timings.PingTimeout.TotalMilliseconds / 10));
-        var stall = _timings.PingTimeout.TotalMilliseconds / 2;
-        var lastReply = Environment.TickCount64;
-        var lastPing = lastReply;
-        var lastCheck = lastReply;
-        long unanswered = 0;
+        var lastPing = Environment.TickCount64;
+        var lease = new HeartbeatLease(lastPing, (long)_timings.PingTimeout.TotalMilliseconds);
         Task? ping = null;
         try
         {
@@ -626,32 +623,30 @@ public sealed class PluginSupervisor : IPluginSupervisor, IAsyncDisposable
             {
                 await Task.Delay(check, ct).ConfigureAwait(false);
                 var now = Environment.TickCount64;
-                if (now - lastCheck > stall)
+                var health = lease.Check(now);
+                if (health.DelayedMs > 0)
                 {
-                    _log.Write(LogLevel.Warning, "plugins", $"The heartbeat check ran {now - lastCheck} ms after the last; the ping timeout restarts.");
-                    Interlocked.Exchange(ref lastReply, now);
-                    Interlocked.Exchange(ref unanswered, 0);
+                    ThreadPool.GetAvailableThreads(out var available, out _);
+                    _log.Write(LogLevel.Warning, "plugins", $"HeartbeatSchedulerDelayed: {channel.PluginId}: the heartbeat check ran {health.DelayedMs} ms after the last; the reply deadline restarts. "
+                        + $"ThreadPool threads {ThreadPool.ThreadCount}, available {available}, queued {ThreadPool.PendingWorkItemCount}; GC pause total {GC.GetTotalPauseDuration().TotalMilliseconds:0} ms.");
                     lastPing = now - (long)_timings.PingInterval.TotalMilliseconds;
                 }
 
-                lastCheck = now;
-                var silent = TimeSpan.FromMilliseconds(now - Interlocked.Read(ref lastReply));
-                if (Interlocked.Read(ref unanswered) != 0 && silent >= _timings.PingTimeout)
+                if (health.Expired)
                 {
-                    return $"No ping reply for {silent.TotalSeconds:0.0} s.";
+                    return $"No ping reply for {health.SilentMs / 1000.0:0.0} s (excluding host scheduler pauses).";
                 }
 
                 if (ping is not { IsCompleted: false } && now - lastPing >= _timings.PingInterval.TotalMilliseconds)
                 {
                     lastPing = now;
-                    Interlocked.CompareExchange(ref unanswered, now, 0);
+                    lease.Sent();
                     ping = channel.RequestAsync<object?, JsonElement?>(Methods.Ping, null, _timings.PingTimeout, ct)
                         .ContinueWith(reply =>
                         {
                             if (reply.IsCompletedSuccessfully && reply.Result.Ok)
                             {
-                                Interlocked.Exchange(ref lastReply, Environment.TickCount64);
-                                Interlocked.Exchange(ref unanswered, 0);
+                                lease.Replied(Environment.TickCount64);
                             }
                         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 }

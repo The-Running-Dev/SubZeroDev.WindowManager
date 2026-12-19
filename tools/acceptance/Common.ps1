@@ -292,6 +292,19 @@ function Find-UiaItem { param([long] $Handle, [string] $NameLike)
     Get-UiaItems -Handle $Handle | Where-Object { $_.Name -like $NameLike -and $_.Right -gt $_.Left } | Select-Object -First 1
 }
 
+# Only text inside this client's taskbar button counts, never a clock or another
+# application's percentage elsewhere in the panel. Keep the UIA tree as evidence.
+function Get-TaskbarProbeBadgeText {
+    param([long] $Handle)
+    $items = @(Get-UiaItems -Handle $Handle)
+    $button = $items | Where-Object { $_.Type -eq 'Button' -and $_.Name -like 'Taskbar probe |*' } | Select-Object -First 1
+    if (-not $button) { return @() }
+    return @($items | Where-Object {
+        $_.Type -eq 'Text' -and $_.Left -ge $button.Left -and $_.Right -le $button.Right -and
+        $_.Top -ge $button.Top -and $_.Bottom -le $button.Bottom -and $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top
+    } | ForEach-Object { $_.Name })
+}
+
 # ---------------------------------------------------------------- evidence
 
 function Save-Screen {
@@ -322,6 +335,19 @@ function Get-RegionColourCount {
             $seen[(($c.R -shr 3) * 1024 + ($c.G -shr 3) * 32 + ($c.B -shr 3))] = $true
         } }
         return $seen.Count
+    }
+    finally { $bitmap.Dispose() }
+}
+
+function Get-RegionColourRatio {
+    param($Window, [string] $Colour)
+    $bounds = Get-WindowByHandle $Window.Handle
+    if (-not $bounds -or -not $bounds.Visible -or $bounds.Right -le $bounds.Left -or $bounds.Bottom -le $bounds.Top) { return 0.0 }
+    $bitmap = New-Object Drawing.Bitmap ($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top)
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try { $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size) } finally { $graphics.Dispose() }
+        return (Get-BitmapColourRatio $bitmap $Colour)
     }
     finally { $bitmap.Dispose() }
 }
@@ -408,6 +434,8 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 `$f = New-Object Windows.Forms.Form
 `$f.Text = '$Title'; `$f.Width = 520; `$f.Height = 340; `$f.StartPosition = 'Manual'; `$f.Location = New-Object Drawing.Point($X, $Y)
 `$f.BackColor = [Drawing.Color]::$Colour
+`$f.KeyPreview = `$true
+`$f.Add_KeyDown({ if (`$_.KeyCode -eq [Windows.Forms.Keys]::F7) { `$f.BackColor = [Drawing.Color]::DeepSkyBlue; `$f.Refresh() } })
 `$mm = New-Object Windows.Forms.MainMenu
 [void]`$mm.MenuItems.Add('&File'); [void]`$mm.MenuItems.Add('&Edit')
 `$f.Menu = `$mm

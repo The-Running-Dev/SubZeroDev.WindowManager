@@ -37,6 +37,7 @@ public sealed class WallpaperWindow
         PanelWindow.HideFromSwitchers(_window.AppWindow);
         _window.AppWindow.Closing += (_, e) => e.Cancel = !_closeRequested;
         Handle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        PanelWindow.RemoveFrame(Handle);
         SetWindowLongPtrW(Handle, GwlExStyle, GetWindowLongPtrW(Handle, GwlExStyle) | WsExToolWindow | WsExNoActivate);
         PanelWindow.Subclass(Handle, ZPin.Floor);
         // As for panels, a move onto a monitor with another scale rescales the window as it lands: size it twice.

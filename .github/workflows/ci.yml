@@ -45,6 +45,13 @@ jobs:
           global-json-file: global.json
       - name: Build
         run: dotnet build SubZeroDev.WindowManager.slnx -c Release
+      - name: Check shared VM automation entry points
+        shell: pwsh
+        run: |
+          & tools/tests/Test-AutomationAcceptance.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-AutomationAcceptance.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native taskbar diagnostic and check usage entry point
         shell: pwsh
         run: |

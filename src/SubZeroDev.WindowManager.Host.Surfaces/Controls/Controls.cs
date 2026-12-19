@@ -35,6 +35,15 @@ public sealed partial class WmPanel : Control
         XYFocusKeyboardNavigation = Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode.Enabled;
     }
 
+    /// <summary>An optional template border defining the native window's visible region.</summary>
+    internal Border? Surface { get; private set; }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        Surface = GetTemplateChild("PART_Surface") as Border;
+    }
+
     public string Edge
     {
         get => (string)GetValue(EdgeProperty);
