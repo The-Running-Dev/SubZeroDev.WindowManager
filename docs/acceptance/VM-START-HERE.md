@@ -1,5 +1,7 @@
 # WindowManager acceptance VM — r16
 
+For the existing unattended Hyper-V fixture, use [Automated VM acceptance](AUTOMATION.md). The host handles sign-ins and collects evidence; the commands below are the manual VM alternative.
+
 Finish installing Windows 11 x64 and its guest graphics/integration tools. Use the VM console and a disposable account. Take a clean snapshot. No GitHub login, Git, SDK or Codex is needed inside the VM.
 
 ## Install the pinned candidate

@@ -1,0 +1,87 @@
+[CmdletBinding()]
+param([string]$BundlePath)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$tools = Split-Path $PSScriptRoot -Parent
+$root = Split-Path $tools -Parent
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('wm-automation-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $temp 'staged'
+$options = @{ OutputDirectory = $stage }
+if ($BundlePath) { $options.BundlePath = $BundlePath }
+$scenarioPath = & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') @options
+$scenario = Get-Content -LiteralPath $scenarioPath -Raw | ConvertFrom-Json
+if (($scenario.Steps.Id -join ',') -ne 'coexistence,replacement,restored' -or
+    -not $scenario.Steps[1].FreshSignIn -or -not $scenario.Steps[2].FreshSignIn -or
+    $scenario.Steps[1].ShellProcess -ne 'SubZeroDev.WindowManager.exe') { throw 'Incorrect sign-in scenario.' }
+foreach ($package in $scenario.Packages.PSObject.Properties) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $package.Value) -PathType Leaf)) { throw "Missing package $($package.Name)." }
+}
+function Expect-Failure([scriptblock]$Action, [string]$Message) {
+    try { & $Action | Out-Null } catch {
+        if ($_.Exception.Message -like "*$Message*") { return }
+        throw
+    }
+    throw "Expected failure containing '$Message'."
+}
+Expect-Failure { & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') -OutputDirectory $stage } 'must be new or empty'
+$bad = Join-Path $temp 'bad.zip'
+[IO.File]::WriteAllText($bad, 'not a candidate')
+Expect-Failure { & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') -OutputDirectory (Join-Path $temp 'bad-stage') -BundlePath $bad } 'Candidate verification failed'
+
+# Exercise the actual guest hook entry point, replacing only subprocess execution.
+# No application is launched, no shell is registered, and no sign-in occurs here.
+$savedLocalAppData = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path $temp 'guest'
+$global:wmAutomationTest = [pscustomobject]@{ Mode = 'Pending'; Invocations = $null }
+$global:wmAutomationTest.Invocations = [Collections.Generic.List[string]]::new()
+$guestResults = Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance/acceptance-results'
+[IO.Directory]::CreateDirectory($guestResults) | Out-Null
+$hook = Join-Path $stage 'tools/automation/windowmanager.ps1'
+function Start-Process {
+    param($FilePath, [switch]$NoNewWindow, [switch]$PassThru, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError)
+    $global:wmAutomationTest.Invocations.Add($ArgumentList)
+    if ($ArgumentList -notlike '*Start-AcceptanceVM.ps1*') {
+        $phase = if ($ArgumentList -like '*-ExternalSignIn*') { 'replacement-run' }
+            elseif ((Get-Content (Join-Path $guestResults 'auto-state.json') -Raw | ConvertFrom-Json).phase -eq 'replacement-run') { 'restore-check' }
+            else { 'done' }
+        @{ phase = $phase } | ConvertTo-Json | Set-Content (Join-Path $guestResults 'auto-state.json')
+        $records = @([pscustomobject]@{ gate='fixture'; check='desktop'; verdict='Pass' })
+        if ($global:wmAutomationTest.Mode -eq 'Pending') { $records += [pscustomobject]@{ gate='native'; check='live image'; verdict='Inconclusive' } }
+        if ($global:wmAutomationTest.Mode -eq 'Failed') { $records += [pscustomobject]@{ gate='native'; check='probe'; verdict='Fail' } }
+        $csv = Join-Path $guestResults 'auto-observations.csv'
+        if ($global:wmAutomationTest.Mode -eq 'Empty') { 'gate,check,verdict' | Set-Content $csv }
+        else { $records | Export-Csv -LiteralPath $csv -NoTypeInformation }
+    }
+    $process = [pscustomobject]@{ Handle = 1; ExitCode = 0 }
+    $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { }
+    $process
+}
+function Run-Hook([string]$Step) {
+    $output = Join-Path $temp ('evidence-' + $Step + '-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($output) | Out-Null
+    $context = [pscustomobject]@{ Step = [pscustomobject]@{ Id=$Step }; OutputPath=$output; PackagesDirectory=(Join-Path $stage 'artifacts') }
+    # The shared runner stages each named package in its own directory.
+    & $hook -Context $context | Out-Null
+    $summary = Get-Content (Join-Path $output 'acceptance-summary.json') -Raw | ConvertFrom-Json
+    if (-not (Test-Path (Join-Path $output 'acceptance-results/auto-state.json'))) { throw 'Guest evidence was not copied.' }
+    $summary
+}
+try {
+    foreach ($step in 'coexistence','replacement','restored') {
+        $summary = Run-Hook $step
+        if ($summary.AcceptanceStatus -ne 'NeedsManualReview' -or $summary.Inconclusive.Count -ne 1) { throw 'Inconclusive evidence was hidden.' }
+    }
+    if ($global:wmAutomationTest.Invocations.Count -ne 4 -or
+        $global:wmAutomationTest.Invocations[1] -notlike '*-ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -ExternalSignIn*' -or
+        $global:wmAutomationTest.Invocations[2] -notlike '*-Resume -ConfirmDisposableVm*' -or
+        @($global:wmAutomationTest.Invocations | Where-Object { $_ -like '*-AllowSignOut*' }).Count) { throw 'Host must own both sign-ins.' }
+    $global:wmAutomationTest.Mode = 'Failed'
+    Run-Hook 'coexistence' | Out-Null
+    Run-Hook 'replacement' | Out-Null
+    Expect-Failure { Run-Hook 'restored' } '1 checks failed'
+    $global:wmAutomationTest.Mode = 'Empty'
+    Expect-Failure { Run-Hook 'coexistence' } 'empty or malformed'
+    'PASS: real pinned bundle staging, corruption/overwrite refusal, all three hook phases, evidence, inconclusive summaries, failed and missing observations.'
+} finally {
+    $env:LOCALAPPDATA = $savedLocalAppData
+}
