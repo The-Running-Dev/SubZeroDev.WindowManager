@@ -9,6 +9,7 @@ $tools = Join-Path $repo 'tools'
 $modules = Join-Path $tools 'acceptance'
 $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
+    (Join-Path $modules 'Extended.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -49,7 +50,7 @@ foreach ($file in $files) {
     $modern = @($tokens | Where-Object { @('AndAnd', 'OrOr', 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionDot', 'QuestionMark', 'QuestionLBracket') -contains $_.Kind.ToString() })
     if ($modern.Count) { throw "$file uses PowerShell 7-only syntax ($($modern[0].Kind) at line $($modern[0].Extent.StartLineNumber)); the guest runs Windows PowerShell 5.1." }
 }
-Pass 'all four scripts parse and avoid PowerShell 7-only operators.'
+Pass 'all acceptance scripts parse and avoid PowerShell 7-only operators.'
 
 $defined = @{}
 foreach ($file in $files) {
@@ -68,6 +69,35 @@ foreach ($file in $files) {
 }
 if ($unknown.Count) { throw ("Commands that are neither defined nor installed:`n" + ($unknown -join "`n")) }
 Pass 'every command the scripts call is defined in them or installed.'
+
+# Exercise the actual fixture setup and rollback on isolated files. No native
+# input or host is involved, and an existing layout must survive byte for byte.
+. (Join-Path $modules 'Extended.ps1')
+. (Join-Path $modules 'Logic.ps1')
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-layout-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'layouts')) | Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'results')) | Out-Null
+$script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+$script:Acc = [pscustomobject]@{ DataRoot=$fixtureRoot; Install=$repo; Results=(Join-Path $fixtureRoot 'results') }
+$layoutPath = Join-Path $fixtureRoot 'layouts/subzerodev.default.json'
+try {
+    Set-AcceptanceDesktopLayout
+    $fixture = Get-Content -LiteralPath $layoutPath -Raw | ConvertFrom-Json
+    Assert-Equal $fixture.id 'subzerodev.default' 'fixture overrides the actually selected default layout'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.desktop-icons') 'fixture includes desktop icons'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.running-windows') 'fixture preserves the replacement taskbar'
+    Restore-AcceptanceDesktopLayout
+    Assert-True (-not (Test-Path -LiteralPath $layoutPath)) 'a previously absent default is absent after rollback'
+    $original = [byte[]]@(123,32,34,111,119,110,101,114,34,58,34,98,101,110,34,125,10)
+    [IO.File]::WriteAllBytes($layoutPath, $original)
+    Set-AcceptanceDesktopLayout
+    $rejected = $false
+    try { Set-AcceptanceDesktopLayout } catch { $rejected = $_.Exception.Message -like '*not been restored*' }
+    Assert-True $rejected 'fixture refuses to overwrite an outstanding restoration record'
+    Restore-AcceptanceDesktopLayout
+    Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layoutPath))) ([Convert]::ToBase64String($original)) 'original saved layout is restored byte for byte'
+} finally { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+Pass 'the real desktop fixture selects the active layout, preserves the taskbar and restores absent/existing layouts.'
 
 foreach ($file in $files) {
     $text = [IO.File]::ReadAllText($file)

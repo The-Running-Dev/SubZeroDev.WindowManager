@@ -201,7 +201,6 @@ function Invoke-ProbeAltTab {
         if ([WmAcc]::Foreground() -eq $held.Handle -and -not (Test-InMenuMode $held)) { $okCancel++ } else { if ($held) { Send-KeyTap ESC } }
     }
     Add-Observation $gate "esc-cancels-x$Cancels" (Get-Verdict -Attempts $Cancels -Successes $okCancel) "$okCancel of $Cancels cancelled sequences left the same window in the foreground, menu bar closed"
-    Add-Observation $gate 'fallback-when-switcher-unavailable' Skipped 'not scripted: needs the switcher plugin disabled and a restart; check by hand'
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-during-alttab' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
     Stop-Fixtures
@@ -320,13 +319,13 @@ function Invoke-ProbeDesktop {
     [IO.File]::WriteAllText($path, 'scripted acceptance file; safe to delete')
     try {
         Start-Sleep -Seconds 3
-        $windows = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
+        $windows = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })
         $icon = $null; $host_ = $null
         foreach ($w in $windows) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; $host_ = $w; break } }
         if (-not $icon) {
             $evidence = @(Save-Screen 'desktop-no-icon')
             foreach ($w in $windows) { $evidence += (Save-UiaDump $w.Handle 'desktop-window') }
-            Add-Observation $gate 'desktop-lists-new-file' Inconclusive ("the new Desktop file was not found through UI Automation in $($windows.Count) desktop window(s); the desktop-icons gadget may not be in this layout, or its icons expose no name") $evidence
+            Add-Observation $gate 'desktop-lists-new-file' Fail ("the fixture layout places desktop-icons but the new Desktop file was not found through UI Automation in $($windows.Count) panel window(s)") $evidence
             return
         }
         Add-Observation $gate 'desktop-lists-new-file' Pass "the desktop gadget lists $name"
@@ -351,13 +350,13 @@ function Invoke-ProbeDesktop {
             Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' $(if ($done) { 'Pass' } else { 'Fail' }) $(if ($done) { 'typing the new name and Enter renamed the file' } else { 'the file was not renamed after the menu, typing and Enter' }) @((Save-Screen 'desktop-after-rename'))
             if ($done) { $path = Join-Path $desktopDir $renamed; $name = $renamed }
         }
-        else { Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' Inconclusive ('no Rename entry found; entries were: ' + ($entries -join ', ')) }
+        else { Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' Fail ('no Rename entry found; entries were: ' + ($entries -join ', ')) }
         Close-OpenPopups
 
         # Delete goes to the Recycle Bin and comes back.
         Start-Sleep -Seconds 2
         $icon = $null
-        foreach ($w in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; break } }
+        foreach ($w in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; break } }
         if ($icon) {
             $p = Get-Center $icon
             $before = @(Get-PopupWindows | ForEach-Object { $_.Handle })
@@ -377,15 +376,18 @@ function Invoke-ProbeDesktop {
                     Add-Observation $gate 'restore-from-recycle-bin' $(if ($back) { 'Pass' } else { 'Fail' }) $(if ($back) { 'restoring the item put the file back on the Desktop' } else { 'the file did not come back after the undelete verb' })
                 }
             }
-            else { Add-Observation $gate 'delete-goes-to-recycle-bin' Inconclusive 'no Delete entry found in the icon menu'; Close-OpenPopups }
+            else { Add-Observation $gate 'delete-goes-to-recycle-bin' Fail 'no Delete entry found in the icon menu'; Close-OpenPopups }
         }
+        else { Add-Observation $gate 'delete-goes-to-recycle-bin' Fail 'The desktop icon disappeared before the delete check.' }
         # Empty space.
         $before = @(Get-PopupWindows | ForEach-Object { $_.Handle })
-        $screen = [WmAcc]::Screen()
-        Click-At -X ($screen[0] + [int]($screen[2] * 0.62)) -Y ($screen[1] + [int]($screen[3] * 0.42)) -Right
+        # Inside the fixture's desktop panel, away from its file tiles.
+        Click-At -X ($host_.Right - 30) -Y ($host_.Bottom - 30) -Right
         $menu = Wait-Until -TimeoutMs 3000 -PollMs 50 -Condition { Get-PopupWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
         $shot = Save-Screen 'desktop-empty-menu'
-        Add-Observation $gate 'right-click-empty-space-opens-menu' $(if ($menu) { 'Pass' } else { 'Fail' }) $(if ($menu) { 'menu entries: ' + ((Get-UiaItems -Handle $menu.Handle | ForEach-Object { $_.Name } | Where-Object { $_ }) -join ', ') } else { 'no popup within 3 s of a real right click on empty desktop' }) @($shot)
+        $newFolder = if ($menu) { Find-UiaItem -Handle $menu.Handle -NameLike 'New folder*' } else { $null }
+        $deleteItem = if ($menu) { Find-UiaItem -Handle $menu.Handle -NameLike 'Delete*' } else { $null }
+        Add-Observation $gate 'right-click-empty-space-opens-menu' $(if ($newFolder -and -not $deleteItem) { 'Pass' } else { 'Fail' }) $(if ($menu) { 'menu entries: ' + ((Get-UiaItems -Handle $menu.Handle | ForEach-Object { $_.Name } | Where-Object { $_ }) -join ', ') } else { 'no popup within 3 s of a real right click on empty desktop' }) @($shot)
         Close-OpenPopups
     }
     finally {

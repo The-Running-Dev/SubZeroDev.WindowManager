@@ -3,7 +3,8 @@
   "Name": "WindowManager VM acceptance",
   "Packages": {
     "bundle": "artifacts/bundle.zip",
-    "bootstrap": "artifacts/Start-AcceptanceVM.ps1"
+    "bootstrap": "artifacts/Start-AcceptanceVM.ps1",
+    "suite": "artifacts/suite.zip"
   },
   "Steps": [
     {

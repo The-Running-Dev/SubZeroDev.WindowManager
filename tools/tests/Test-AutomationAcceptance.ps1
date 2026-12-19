@@ -36,6 +36,15 @@ $global:wmAutomationTest = [pscustomobject]@{ Mode = 'Pending'; Invocations = $n
 $global:wmAutomationTest.Invocations = [Collections.Generic.List[string]]::new()
 $guestResults = Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance/acceptance-results'
 [IO.Directory]::CreateDirectory($guestResults) | Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance/acceptance')) | Out-Null
+# Match the reusable runner's named-package directory structure, not the staging
+# layout. This catches accidental dependencies on fields absent from its context.
+$packages = Join-Path $temp 'packages'
+foreach ($package in $scenario.Packages.PSObject.Properties) {
+    $folder = Join-Path $packages $package.Name
+    [IO.Directory]::CreateDirectory($folder) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $stage $package.Value) -Destination $folder
+}
 $hook = Join-Path $stage 'tools/automation/windowmanager.ps1'
 function Start-Process {
     param($FilePath, [switch]$NoNewWindow, [switch]$PassThru, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError)
@@ -59,7 +68,7 @@ function Start-Process {
 function Run-Hook([string]$Step) {
     $output = Join-Path $temp ('evidence-' + $Step + '-' + [guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($output) | Out-Null
-    $context = [pscustomobject]@{ Step = [pscustomobject]@{ Id=$Step }; OutputPath=$output; PackagesDirectory=(Join-Path $stage 'artifacts') }
+    $context = [pscustomobject]@{ Step = [pscustomobject]@{ Id=$Step }; OutputPath=$output; PackagesDirectory=$packages }
     # The shared runner stages each named package in its own directory.
     & $hook -Context $context | Out-Null
     $summary = Get-Content (Join-Path $output 'acceptance-summary.json') -Raw | ConvertFrom-Json
@@ -81,6 +90,8 @@ try {
     Expect-Failure { Run-Hook 'restored' } '1 checks failed'
     $global:wmAutomationTest.Mode = 'Empty'
     Expect-Failure { Run-Hook 'coexistence' } 'empty or malformed'
+    Remove-Item -LiteralPath (Join-Path $packages 'suite/suite.zip')
+    Expect-Failure { Run-Hook 'coexistence' } 'does not exist'
     'PASS: real pinned bundle staging, corruption/overwrite refusal, all three hook phases, evidence, inconclusive summaries, failed and missing observations.'
 } finally {
     $env:LOCALAPPDATA = $savedLocalAppData

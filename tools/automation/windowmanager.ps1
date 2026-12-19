@@ -32,6 +32,15 @@ try {
             $bootstrap = Join-Path $Context.PackagesDirectory 'bootstrap\Start-AcceptanceVM.ps1'
             $bundle = Join-Path $Context.PackagesDirectory 'bundle\bundle.zip'
             Invoke-Script 'install' $bootstrap "-BundlePath `"$bundle`" -InstallDirectory `"$install`" -NoLaunch"
+            $suite = Join-Path $install 'scenario-suite'
+            Expand-Archive -LiteralPath (Join-Path $Context.PackagesDirectory 'suite\suite.zip') -DestinationPath $suite -Force
+            if (-not (Test-Path -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -PathType Leaf)) {
+                throw 'The scenario acceptance suite is missing; refusing to run an older bundled suite.'
+            }
+            Copy-Item -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -Destination $auto -Force
+            Get-ChildItem -LiteralPath (Join-Path $suite 'acceptance') -File -Filter '*.ps1' | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $install 'acceptance') -Force
+            }
             # -SnapshotTaken: the runner restored this disposable VM from its checkpoint.
             Invoke-Script $id $auto "-ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -ExternalSignIn $target"
             Assert-Phase 'replacement-run'
