@@ -22,7 +22,9 @@ Glass names its template border `PART_Surface`. The host clips that panel's nati
 
 The coexistence picture is taken after the existing stability wait, rather than before workers finish startup. This check continues to request visual assessment; it does not manufacture an automated appearance Pass from elapsed time.
 
-Verification: the real-host `Sample_surface_has_no_native_frame_and_glass_shape_is_cleared_on_retro_reload` entry point passes on a 125% display, checking the native style, window/client dimensions, rounded inset, excluded corner, included centre, and glass → retro → glass reload. The acceptance entry-point checks pass under Windows PowerShell 5.1 and PowerShell 7. Restoring the old capture order makes its entry-point regression fail. Fresh VM pictures are required to qualify the repaired rendering.
+Clipping also clears when an auto-hide strip or other small layout cannot fit the template's inset, then returns on expansion. A 2-pixel panel with a stale region starting 5 pixels below its origin was reproduced by the native regression before this correction.
+
+Verification: the real-host `Sample_surface_has_no_native_frame_and_glass_shape_is_cleared_on_retro_reload` entry point passes on a 125% display, checking the native style, window/client dimensions, rounded inset, excluded corner, included centre, 2-pixel shrink/expansion, and glass → retro → glass reload. It uses an overlay layout to resize the real HWND without sending desktop input. The acceptance entry-point checks pass under Windows PowerShell 5.1 and PowerShell 7. Restoring the frame-style defect fails the native assertion (`Expected: 0; Actual: 4194304`); restoring the old capture order fails its entry-point regression. Fresh VM pictures are required to qualify the repaired rendering.
 
 ## What actually requires the intended hardware
 

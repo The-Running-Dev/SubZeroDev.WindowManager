@@ -1,19 +1,19 @@
 {
-  "releaseTag": "acceptance-vm-2026-12-19-r17",
-  "artifact": "WindowManager-VM-acceptance-2026-12-19-r17.zip",
-  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r17/WindowManager-VM-acceptance-2026-12-19-r17.zip",
-  "sha256": "d2f5a471bd0468dd1ab2c85e1dadf5bad86cc77d21e54002a63fc06100ff442a",
-  "bytes": 114830150,
-  "ciRun": "50496284451",
-  "ciBuildCommit": "c871cb06547213537974c3218ff289a812230028",
+  "releaseTag": "acceptance-vm-2026-12-19-r18",
+  "artifact": "WindowManager-VM-acceptance-2026-12-19-r18.zip",
+  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r18/WindowManager-VM-acceptance-2026-12-19-r18.zip",
+  "sha256": "f35496a4e2f5ff235d4d82d97ec344c999bb6e410cfdcc270f521ad8132877e6",
+  "bytes": 114835316,
+  "ciRun": "50504429948",
+  "ciBuildCommit": "45797dc4e5c2cffa7d143808223db0827d96fc75",
   "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/93",
   "appArchive": {
-    "file": "SubZeroDev.WindowManager-0.1.0-ci.99-win-x64.zip",
-    "bytes": 115932206,
-    "sha256": "4b5d0fd175ef0e88d2e4d2741244fc0638e1689d8ef31f5add5c7cfc8a2e65ea"
+    "file": "SubZeroDev.WindowManager-0.1.0-ci.101-win-x64.zip",
+    "bytes": 115933529,
+    "sha256": "656b5e2be274e58e1f9ed4ed7c9bd1297e71928bd201dbcbbec8fa3a87dc0a19"
   },
   "includes": [
-    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.99-win-x64.zip",
+    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.101-win-x64.zip",
     "artifacts/acceptance-artifacts.json",
     "docs/acceptance.md",
     "docs/budgets.md",
@@ -28,6 +28,7 @@
     "docs/acceptance/PERFORMANCE-2026-12-19.md",
     "docs/acceptance/R16-RESULTS-2026-12-19.md",
     "docs/acceptance/SIGNIN-DRILL.md",
+    "docs/acceptance/VISUAL-REVIEW-2026-12-19.md",
     "docs/acceptance/VM-MANUAL.md",
     "docs/acceptance/VM-PROMPT.md",
     "docs/acceptance/VM-SCRIPTED.md",
@@ -41,6 +42,6 @@
     "tools/TaskbarProbe.exe"
   ],
   "purpose": "Public disposable-VM bootstrap bundle with the scripted acceptance suite; native acceptance remains open",
-  "bootstrapRevision": "acceptance-vm-2026-12-19-r17",
-  "sourceHeadCommit": "c9d96aeec10e270c7c29991a513f5ae8b9b9f0c1"
+  "bootstrapRevision": "acceptance-vm-2026-12-19-r18",
+  "sourceHeadCommit": "9727020fc21db5506ad55375226e45e3b02c2626"
 }
