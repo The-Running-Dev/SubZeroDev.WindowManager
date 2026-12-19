@@ -1,5 +1,19 @@
 # VM visual review and physical-device coverage
 
+## Corrected r24 run 50544253786
+
+All five static appearance pictures from [this failed native run](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50544253786) were inspected directly. They pass static review. Original PNGs and raw Inconclusive CSV rows remain unchanged in artifact `vm-evidence-50544253786-1-SzaVerify01`, guest archive `ba0f3516baf64ecaadf23d27ed9d15e9.zip`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence panel | `coexistence-coexistence-20261219-221043-517.png` | Pass: loaded Apps/clock panel above Explorer's taskbar, no unwanted native frame. |
+| Coexistence glass | `coexistence-preset-glass-20261219-221123-129.png` | Pass: legible rounded pill; wallpaper visible outside inset and corners. |
+| Coexistence retro | `coexistence-preset-retro-20261219-221126-867.png` | Pass: opaque gray rectangular panel, navy launcher, intended bevels and legible text. |
+| Replacement glass | `replacement-run-preset-glass-20261219-222231-021.png` | Pass: clean rounded panel over unframed wallpaper; Explorer taskbar absent. |
+| Replacement retro | `replacement-run-preset-retro-20261219-222234-533.png` | Pass: opaque beveled panel over unframed wallpaper; Explorer taskbar absent. |
+
+This separate review does not qualify the run's notification, jump-list, HWND-reuse or Shift failures, animation, or physical displays.
+
 ## r24 follow-up
 
 [Native r24 run 50541214509](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50541214509) stopped after coexistence because the shared runner relocates each hook without its sibling `summary.ps1`. The missing helper was a harness failure; the raw coexistence CSV contains 19 Pass, 4 Inconclusive, 5 Skipped and no Fail. It does not contain replacement or fresh-sign-in evidence. The helper is now staged inside the installed scenario suite, and the relocated entry point is exercised in PowerShell 5.1 and 7.

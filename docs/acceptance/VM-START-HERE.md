@@ -10,7 +10,7 @@ Open **64-bit Windows PowerShell** as your normal test user and paste:
 
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-20-r25/tools/Start-AcceptanceVM.ps1'
+$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-20-r26/tools/Start-AcceptanceVM.ps1'
 & ([scriptblock]::Create($setup)) -InstallDirectory 'C:\WindowManager-r25' -NoLaunch
 ```
 
