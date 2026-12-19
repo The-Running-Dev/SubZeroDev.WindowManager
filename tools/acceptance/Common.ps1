@@ -307,6 +307,23 @@ function Get-UiaItems {
     return $items
 }
 
+function Find-OverviewWindowButton {
+    param([long]$Handle, [string]$Title)
+    $items = @(Get-UiaItems -Handle $Handle)
+    # The thumbnail also exposes its title as text. Only the Label inside the
+    # explicit activation button is a navigation target.
+    foreach ($label in @($items | Where-Object { $_.AutomationId -eq 'Label' -and $_.Name -eq $Title })) {
+        $button = $items | Where-Object {
+            $_.Type -eq 'Button' -and $_.Name -eq 'Go to window' -and
+            $_.Left -le $label.Left -and $_.Right -ge $label.Right -and
+            $_.Top -le $label.Top -and $_.Bottom -ge $label.Bottom -and
+            $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top
+        } | Select-Object -First 1
+        if ($button) { return $button }
+    }
+    return $null
+}
+
 function Find-UiaItem { param([long] $Handle, [string] $NameLike)
     Get-UiaItems -Handle $Handle | Where-Object { $_.Name -like $NameLike -and $_.Right -gt $_.Left } | Select-Object -First 1
 }

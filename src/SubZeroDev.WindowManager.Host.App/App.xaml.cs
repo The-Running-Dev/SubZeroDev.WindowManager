@@ -285,7 +285,13 @@ public sealed partial class App : Application
             new ElementActions(_router, _contributions), foreground,
             new IconResolver(new IconService(), () => _theme!.IconChain, (key, size) => _trayHost?.Image(key, size)),
             () => _settings.ToastCorner ?? ToastCorner.BottomRight, _thumbnails, windows.Model);
-        _surfaces.PanelCreated += (_, panel) => panel.Panel.ContextFlyout = PanelMenu();
+        _surfaces.PanelCreated += (_, panel) =>
+        {
+            // An automatic ContextFlyout consumes ContextRequested before the desktop
+            // contribution can route empty-space clicks to its own context action.
+            if (panel.Definition.Behaviour != PanelBehaviour.Desktop)
+                panel.Panel.ContextFlyout = PanelMenu();
+        };
         if (replacement)
         {
             // The desktop goes down first so the panels open above it; a wallpaper change in Windows redraws it.

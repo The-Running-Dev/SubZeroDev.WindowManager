@@ -60,6 +60,7 @@ $modules = Join-Path $PSScriptRoot 'acceptance'
 . (Join-Path $modules 'Extended.ps1')
 . (Join-Path $modules 'Notifications.ps1')
 . (Join-Path $modules 'Recovery.ps1')
+. (Join-Path $modules 'Lifetimes.ps1')
 
 # ---------------------------------------------------------------- state and helpers
 
@@ -216,6 +217,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }
             Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop }
             Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen }
+            Invoke-Probe 'S25.9' { Invoke-ProbeWindowLifetimes }
             Invoke-Probe 'S14.4' { Invoke-ProbeSampleShots }
             Invoke-Probe 'S24.8' { Invoke-ProbeIdleCpu }
             Invoke-Probe 'WaysBack' { Invoke-ProbeRecovery }

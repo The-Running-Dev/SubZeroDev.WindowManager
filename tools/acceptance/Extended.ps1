@@ -158,7 +158,7 @@ function Invoke-ProbeOtherDesktop {
     Add-Observation 'S26.9' 'switch-hides-other-desktop-window' $(if ($hidden) { 'Pass' } else { 'Fail' }) 'Selecting Desktop 2 must hide the real fixture HWND on Desktop 1.' @((Save-Screen 'other-desktop-hidden'))
     try {
         $overview = Open-AcceptanceOverview
-        $entry = Find-UiaItem -Handle $overview.Handle -NameLike '*WM-ACC-OTHER-DESKTOP*'
+        $entry = Find-OverviewWindowButton -Handle $overview.Handle -Title 'WM-ACC-OTHER-DESKTOP'
         $dump = Save-UiaDump $overview.Handle 'other-desktop-overview'
         $shot = Save-Screen 'other-desktop-overview'
         if (-not $entry) { throw 'The overview omitted the real window on the other shell desktop.' }

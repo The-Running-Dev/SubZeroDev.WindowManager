@@ -11,6 +11,7 @@ $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
     (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
     (Join-Path $modules 'Recovery.ps1'),
+    (Join-Path $modules 'Lifetimes.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -743,3 +744,124 @@ Pass 'Recovery entry point rejects failed ownership, missing dialogs and wrong e
     }
 }
 Pass 'Actual Send-Chord releases all attempted modifiers after key-down, tap and release errors.'
+
+& {
+    $selector = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-OverviewWindowButton' }, $true)
+    Invoke-Expression $selector.Extent.Text
+    function Get-UiaItems {
+        @(
+            [pscustomobject]@{ Type='Text'; Name='WM-ACC-OTHER-DESKTOP'; AutomationId=''; Left=500; Top=370; Right=670; Bottom=390 },
+            [pscustomobject]@{ Type='Button'; Name='Go to window'; AutomationId='go'; Left=200; Top=440; Right=440; Bottom=470 },
+            [pscustomobject]@{ Type='Button'; Name='Go to window'; AutomationId='go'; Left=470; Top=440; Right=710; Bottom=470 },
+            [pscustomobject]@{ Type='Text'; Name='WM-ACC-OTHER-DESKTOP'; AutomationId='Label'; Left=490; Top=445; Right=690; Bottom=465 }
+        )
+    }
+    $button = Find-OverviewWindowButton 1 'WM-ACC-OTHER-DESKTOP'
+    Assert-Equal $button.Left 470 'desktop activation selects the containing button, not thumbnail text or another window button'
+    Assert-True (-not (Find-OverviewWindowButton 1 'missing')) 'missing activation target stays missing'
+}
+Pass 'Other-desktop selector targets the actual Go to window button.'
+
+& {
+    . (Join-Path $modules 'Lifetimes.ps1')
+    function Test-Path { param($LiteralPath) $true }
+    function Read-SharedLines { $script:LifetimeLines }
+    $good = @{ ObserverPid=77; Revision=4; Stale=$false; Windows=@(
+        @{ Hwnd=100; ProcessId=88; WindowKey='first' }, @{ Hwnd=200; ProcessId=88; WindowKey='second' }
+    ) }
+    $line = $good | ConvertTo-Json -Depth 6 -Compress
+    $script:LifetimeLines=@($line)
+    Assert-Equal (Read-LifetimeSnapshot 'feed' 100 200 88 77).FirstKey 'first' 'actual snapshot matches native HWNDs and producer PID'
+    Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 99)) 'another process cannot qualify'
+    Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 88 99)) 'another observer cannot qualify'
+    foreach ($case in @('stale','removed','duplicate-keys','duplicate-window')) {
+        $changed = $line | ConvertFrom-Json
+        switch ($case) {
+            stale { $changed.Stale=$true }
+            removed { $changed.Windows=@($changed.Windows[0]) }
+            duplicate-keys { $changed.Windows[1].WindowKey='first' }
+            duplicate-window { $changed.Windows=@($changed.Windows[0],$changed.Windows[0]) }
+        }
+        $script:LifetimeLines=@($line,($changed | ConvertTo-Json -Depth 6 -Compress))
+        Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 88)) "latest $case cannot fall back to an old good snapshot"
+    }
+}
+Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign native identities.'
+
+& {
+    . (Join-Path $modules 'Lifetimes.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-lifetimes-' + [guid]::NewGuid().ToString('N'))
+    $script:Acc = @{ Install=$scratch; DataRoot=(Join-Path $scratch 'data'); Results=(Join-Path $scratch 'results'); Fixtures=(New-Object Collections.ArrayList) }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    $source = Join-Path $scratch 'notification-fixture\probe\window-lifetimes'
+    $layout = Join-Path $script:Acc.DataRoot 'layouts\subzerodev.default.json'
+    foreach ($directory in @($source,(Split-Path $layout -Parent),$script:Acc.Results)) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
+    [IO.File]::WriteAllText((Join-Path $source 'WindowLifetimeProbe.exe'),'mock')
+    $bytes = [Text.Encoding]::UTF8.GetBytes('{"panels":[{"zones":{"end":[]}}]}')
+    function Stop-WindowManager { }
+    function Restart-AcceptanceShell { $script:Restarts++ }
+    function Get-HostProcessIds { if ($script:LifetimeCase -eq 'host-changed' -and $script:ObserverRestarted) { 2 } else { 1 } }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru)
+        $state = @{ phase='initial'; first=100; second=200; original=100; pid=88 }
+        [IO.File]::WriteAllText((Join-Path $script:Acc.Results 'window-lifetimes-state.json'), ($state | ConvertTo-Json))
+        $process=[pscustomobject]@{ Id=88 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $true }
+        return $process
+    }
+    function Stop-Process { param($Id,[switch]$Force) Assert-Equal $Id 77 'only observer worker is killed'; $script:ObserverRestarted=$true }
+    function Start-Sleep { param($Milliseconds) }
+    function Read-SharedLines {
+        $first='first'
+        if ($script:Reused -and $script:LifetimeCase -ne 'same-key') { $first='new-first' }
+        if ($script:ObserverRestarted -and $script:LifetimeCase -eq 'restart-key-changed') { $first='wrong-restart-key' }
+        $observer=77; if ($script:ObserverRestarted) { $observer=78 }
+        $record=@{ ObserverPid=$observer; Revision=4; Stale=$false; Windows=@(
+            @{ Hwnd=100; ProcessId=88; WindowKey=$first }, @{ Hwnd=200; ProcessId=88; WindowKey='second' }
+        ) }
+        $record | ConvertTo-Json -Depth 6 -Compress
+    }
+    function Wait-Until {
+        param($TimeoutMs,$PollMs,$Condition)
+        if ($TimeoutMs -eq 195000) {
+            $script:Reused=$true
+            $phase='reused'; if ($script:LifetimeCase -eq 'exhausted') { $phase='exhausted' }
+            $state=@{ phase=$phase; first=100; second=200; original=100; pid=88 }
+            [IO.File]::WriteAllText((Join-Path $script:Acc.Results 'window-lifetimes-state.json'),($state | ConvertTo-Json))
+        }
+        & $Condition
+    }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:LifetimeVerdicts[$Check]=$Verdict }
+    try {
+        foreach ($case in @('normal','restart-key-changed','host-changed','same-key','exhausted')) {
+            $script:LifetimeCase=$case; $script:ObserverRestarted=$false; $script:Reused=$false; $script:Restarts=0; $script:LifetimeVerdicts=@{}
+            [IO.File]::WriteAllBytes($layout,$bytes)
+            $data=Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes'
+            # The observer creates its own data directory during plugin startup.
+            function Restart-AcceptanceShell {
+                $script:Restarts++
+                if ($script:Restarts -eq 1) {
+                    [IO.Directory]::CreateDirectory((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes')) | Out-Null
+                    [IO.File]::WriteAllText((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes\windows.jsonl'),'mock feed')
+                }
+            }
+            $errorText=$null
+            try { Invoke-ProbeWindowLifetimes } catch { $errorText=$_.Exception.Message }
+            if ($case -eq 'normal') {
+                Assert-True (-not $errorText) "normal lifetime entry point: $errorText"
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Pass 'actual reused handle with new key qualifies'
+            } elseif ($case -eq 'exhausted') {
+                Assert-True (-not $errorText) 'allocation exhaustion is recorded explicitly'
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Inconclusive 'no actual reuse cannot pass'
+            } elseif ($case -eq 'same-key') {
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Fail 'same key after handle reuse fails'
+            } else { Assert-True $errorText "entry point rejects $case" }
+            Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layout))) ([Convert]::ToBase64String($bytes)) 'layout restored byte for byte'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:Acc.DataRoot 'plugins\acceptance.window-lifetimes'))) 'fixture plugin removed'
+            Assert-True (-not (Test-Path -LiteralPath $data)) 'fixture data removed after copying evidence'
+            Assert-Equal $script:Restarts 2 'normal shell restored after every result'
+            Assert-Equal ([IO.File]::ReadAllText((Join-Path $script:Acc.Results 'window-lifetimes-control.txt'))) stop 'native windows told to stop'
+        }
+    } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Window-lifetime entry point checks native reuse and worker continuity and restores the shell after success, failure and exhaustion.'

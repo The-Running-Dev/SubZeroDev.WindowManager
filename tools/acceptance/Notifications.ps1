@@ -34,7 +34,7 @@ function Invoke-ProbeNotificationSetup {
     if (-not $worker) { throw 'The production notifications worker is missing.' }
     $helper = Join-Path $worker.Directory.FullName 'acceptance-access'
     [IO.Directory]::CreateDirectory($helper) | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $fixture 'probe') -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $helper -Recurse -Force }
+    Get-ChildItem -LiteralPath (Join-Path $fixture 'probe/access') -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $helper -Recurse -Force }
     Add-AppxPackage -Path (Join-Path $fixture 'worker.msix') -ExternalLocation $worker.Directory.FullName
     Add-AppxPackage -Path (Join-Path $fixture 'probe.msix') -ExternalLocation (Join-Path $fixture 'probe')
     Grant-AcceptanceNotificationAccess -Directory $helper -FamilyPrefix 'SubZeroDev.WindowManager.Notifications'
@@ -50,6 +50,7 @@ function Invoke-ProbeNativeNotifications {
     $exe = Join-Path $probe 'SubZeroDev.WindowManager.NotificationProbe.exe'
     $activation = Join-Path $probe 'acceptance-activation.txt'
     Remove-Item -LiteralPath $activation -Force -ErrorAction SilentlyContinue
+    try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $probe -ArgumentList '--visible --acceptance-hold' -PassThru
     [void]$script:Acc.Fixtures.Add($process)
     $shown = Wait-Until -TimeoutMs 25000 -Condition {
@@ -78,5 +79,10 @@ function Invoke-ProbeNativeNotifications {
     $activated = Wait-Until -TimeoutMs 20000 -Condition { (Test-Path -LiteralPath $activation) -and (Get-Item -LiteralPath $activation).Length -gt 0 }
     if ($activated) { Copy-Item -LiteralPath $activation -Destination (Join-Path $script:Acc.Results 'notification-aumid-activation.txt') -Force }
     Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.'
-    Copy-Item -LiteralPath (Join-Path $probe 'probe-output.txt') -Destination (Join-Path $script:Acc.Results 'notification-producer.txt') -Force
+    } finally {
+        $logPath = Join-Path $probe 'probe-output.txt'
+        if (Test-Path -LiteralPath $logPath) {
+            Copy-Item -LiteralPath $logPath -Destination (Join-Path $script:Acc.Results 'notification-producer.txt') -Force
+        }
+    }
 }

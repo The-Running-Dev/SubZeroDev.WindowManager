@@ -9,6 +9,10 @@ if (@(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'Fixture output 
 $probe = Join-Path $output 'probe'
 dotnet publish (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe') -c Release --self-contained true -o $probe
 if ($LASTEXITCODE -ne 0) { throw 'Notification probe publish failed.' }
+dotnet publish (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe') -c Release --self-contained true -p:ApplicationManifest=app.acceptance-access.manifest -o (Join-Path $probe 'access')
+if ($LASTEXITCODE -ne 0) { throw 'Notification access helper publish failed.' }
+dotnet publish (Join-Path $PSScriptRoot 'WindowLifetimeProbe') -c Release --self-contained true -o (Join-Path $probe 'window-lifetimes')
+if ($LASTEXITCODE -ne 0) { throw 'Window lifetime fixture publish failed.' }
 $sdk = @(Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools" -Recurse -Filter makeappx.exe | Where-Object FullName -match '\\x64\\' | Sort-Object FullName -Descending)[0].Directory.FullName
 if (-not $sdk) { throw 'Windows SDK packaging tools were not restored.' }
 $temporary = Join-Path $output 'packaging'
