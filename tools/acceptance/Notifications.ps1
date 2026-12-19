@@ -11,6 +11,13 @@ function Save-AcceptanceNotificationPlatform {
                 Select-Object ProcessName, Id, SessionId)
             packages = @(Get-AppxPackage Microsoft.Windows.ShellExperienceHost |
                 Select-Object Name, PackageFullName, Status, InstallLocation)
+            # Service crashes can make both the independent producer and the
+            # listener fail. Preserve Windows' fault evidence without toast text.
+            faults = @(foreach ($log in 'Application','System') {
+                Get-WinEvent -FilterHashtable @{ LogName=$log; StartTime=(Get-Date).AddHours(-3); Level=1,2 } -MaxEvents 100 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.ProviderName -in 'Application Error','Windows Error Reporting','Service Control Manager' } |
+                    Select-Object TimeCreated, ProviderName, Id, Message
+            })
         } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:Acc.Results ("notification-platform-$Label.json")) -Encoding UTF8
     } catch { Write-Warning "Notification platform diagnostics: $($_.Exception.Message)" }
 }

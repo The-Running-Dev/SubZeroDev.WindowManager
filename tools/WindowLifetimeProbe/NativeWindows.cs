@@ -39,11 +39,18 @@ internal static class NativeWindows
                     var attempts = 0;
                     while (attempts < 262144 && search.Elapsed.TotalSeconds < 180)
                     {
-                        first = Create(instance, "WM-ACC-LIFETIME-REUSED", 100);
+                        // Keep allocation churn hidden: repainting and activating
+                        // thousands of throwaway windows defeats the bounded search.
+                        first = Create(instance, "WM-ACC-LIFETIME-REUSED", 100, visible: false);
                         attempts++;
                         if (first == 0) return 22;
                         Pump();
-                        if (first == original) break;
+                        if (first == original)
+                        {
+                            ShowWindow(first, 5);
+                            Pump();
+                            break;
+                        }
                         DestroyWindow(first);
                         first = 0;
                         // Let the host consume the real WinEvents, including Destroyed.
@@ -63,10 +70,10 @@ internal static class NativeWindows
         }
     }
 
-    private static nint Create(nint instance, string title, int x)
+    private static nint Create(nint instance, string title, int x, bool visible = true)
     {
         var hwnd = CreateWindowEx(0, ClassName, title, 0x00CF0000, x, 160, 340, 220, 0, 0, instance, 0);
-        if (hwnd != 0) ShowWindow(hwnd, 5);
+        if (hwnd != 0 && visible) ShowWindow(hwnd, 5);
         return hwnd;
     }
 

@@ -13,7 +13,7 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
 
     private readonly Lock _gate = new();
     private readonly Dictionary<uint, ProcessInfo> _processes = [];
-    private readonly Dictionary<nint, (WindowFingerprint Print, string? Aumid)> _aumids = [];
+    private readonly Dictionary<nint, (WindowFingerprint Print, string? Aumid, long Stamp)> _aumids = [];
 
     private readonly record struct ProcessInfo(long StartTicks, string? Exe, long Stamp);
 
@@ -154,12 +154,14 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
         }
     }
 
-    /// <summary>The application user model id of the window, read once per window identity.</summary>
+    /// <summary>Cache established identities; retry missing IDs that applications can assign after CreateWindow.</summary>
     private string? AumidOf(nint hwnd, WindowFingerprint print)
     {
+        var now = Environment.TickCount64;
         lock (_gate)
         {
-            if (_aumids.TryGetValue(hwnd, out var cached) && cached.Print == print)
+            if (_aumids.TryGetValue(hwnd, out var cached) && cached.Print == print
+                && (cached.Aumid is not null || now - cached.Stamp < 1000))
             {
                 return cached.Aumid;
             }
@@ -173,7 +175,12 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
                 _aumids.Clear();
             }
 
-            _aumids[hwnd] = (print, aumid);
+            // Create events precede window property assignment. Do not retain a
+            // hidden window's missing ID across its subsequent Show event.
+            if (aumid is not null || Native.IsWindowVisible(hwnd))
+            {
+                _aumids[hwnd] = (print, aumid, now);
+            }
         }
 
         return aumid;
