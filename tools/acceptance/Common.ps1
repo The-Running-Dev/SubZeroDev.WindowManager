@@ -61,6 +61,8 @@ public static class WmAcc
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder text, int max);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    public static uint ShellProcess() { uint pid = 0; IntPtr window = GetShellWindow(); if (window != IntPtr.Zero) GetWindowThreadProcessId(window, out pid); return pid; }
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -245,10 +247,25 @@ function Send-KeyTap([string] $Name, [int] $HoldMs = 30) { Send-KeyDown $Name; S
 # Presses the modifiers, taps the key, releases in reverse order: a real chord, with no marker.
 function Send-Chord {
     param([string[]] $Modifiers, [string] $Key, [int] $GapMs = 40)
-    foreach ($m in $Modifiers) { Send-KeyDown $m; Start-Sleep -Milliseconds $GapMs }
-    Send-KeyTap $Key
-    Start-Sleep -Milliseconds $GapMs
-    for ($i = $Modifiers.Count - 1; $i -ge 0; $i--) { Send-KeyUp $Modifiers[$i]; Start-Sleep -Milliseconds $GapMs }
+    $pressed = New-Object Collections.Generic.List[string]
+    $failed = $true
+    try {
+        foreach ($m in $Modifiers) {
+            # Include an attempted key-down: SendInput may fail after input was delivered.
+            $pressed.Add($m)
+            Send-KeyDown $m
+            Start-Sleep -Milliseconds $GapMs
+        }
+        Send-KeyTap $Key
+        Start-Sleep -Milliseconds $GapMs
+        $failed = $false
+    } finally {
+        $releaseError = $null
+        for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
+            try { Send-KeyUp $pressed[$i] } catch { if (-not $releaseError) { $releaseError = $_ } }
+        }
+        if ($releaseError -and -not $failed) { throw $releaseError }
+    }
 }
 
 function Send-Text([string] $Text) { [Windows.Forms.SendKeys]::SendWait(($Text -replace '([+^%~(){}\[\]])', '{$1}')) }

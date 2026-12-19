@@ -59,6 +59,7 @@ $modules = Join-Path $PSScriptRoot 'acceptance'
 . (Join-Path $modules 'Probes.ps1')
 . (Join-Path $modules 'Extended.ps1')
 . (Join-Path $modules 'Notifications.ps1')
+. (Join-Path $modules 'Recovery.ps1')
 
 # ---------------------------------------------------------------- state and helpers
 
@@ -217,6 +218,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen }
             Invoke-Probe 'S14.4' { Invoke-ProbeSampleShots }
             Invoke-Probe 'S24.8' { Invoke-ProbeIdleCpu }
+            Invoke-Probe 'WaysBack' { Invoke-ProbeRecovery }
         }
     }
     catch { Add-Observation 'Replacement' 'stage-error' Fail $_.Exception.ToString() }

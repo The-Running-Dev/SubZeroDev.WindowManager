@@ -10,6 +10,7 @@ $modules = Join-Path $tools 'acceptance'
 $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
     (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
+    (Join-Path $modules 'Recovery.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -647,3 +648,98 @@ Assert-Equal $top.X ([int](($wa.Left + $wa.Right) / 2)) 'a window on top is clic
 $covering = New-Win 9 0 0 2000 2000
 Assert-True ((Get-ClickablePoint -Window $wb -Windows @($covering, $wb)) -eq $null) 'a fully covered title bar gives no point'
 Pass 'Get-ClickablePoint avoids windows above the target.'
+
+# Exercise every recovery entry point against isolated files and mocked native
+# boundaries. The production probe still uses real commands, input and ownership.
+& {
+    . (Join-Path $modules 'Recovery.ps1')
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('wm-recovery-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    $script:Acc = [pscustomobject]@{ DataRoot=$directory; Results=$directory; Install=$directory; Exe='fixture.exe' }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    $path = Join-Path $directory 'settings.json'
+    $bytes = [Text.Encoding]::UTF8.GetBytes("{`r`n  `"schemaVersion`": 1, `"activePreset`": `"subzerodev.default`"`r`n}")
+    $before = $env:SUBZERODEV_WM_HOST_EXE
+    function Wait-Until { param($Condition,$TimeoutMs,$PollMs) & $Condition }
+    function Stop-WindowManager { $script:Live=$false }
+    function Start-RecoveryGuardian {
+        $script:Live=$true; $script:Shell=$false
+        $p = [pscustomobject]@{ Id=42; ExitCode=0 }
+        $p | Add-Member ScriptMethod WaitForExit { param($Ms) return $true }
+        $script:Guardian=$p
+        return $p
+    }
+    function Get-HostLogLines {
+        param($Since)
+        [pscustomobject]@{ Message='Ctrl+Alt+S invokes host.settings.open.' }
+        [pscustomobject]@{ Message='Ctrl+Alt+R invokes host.shell.restoreExplorer.' }
+    }
+    function Send-Chord {
+        param($Modifiers,$Key)
+        Assert-Equal ($Modifiers -join '+') 'CTRL+ALT' 'both real command modifiers'
+        if ($Key -eq 'R') { $script:Live=$false; $script:Shell=$true }
+    }
+    function Get-TopWindows { param($ProcessId,$TitleLike) [pscustomobject]@{ Handle=99 } }
+    function Find-UiaItem { param($Handle,$NameLike) [pscustomobject]@{ Left=0; Right=10; Top=0; Bottom=10; Name=$NameLike } }
+    function Get-Center { param($Rect) $script:Clicked=$Rect.Name; [pscustomobject]@{ X=5; Y=5 } }
+    function Click-At { param($X,$Y) if ($script:Clicked -eq 'Use as my shell') { $script:Registered=$false } }
+    function Get-ShellRegistration { if ($script:Registered) { 'SubZeroDev.WindowManager.exe --mode replacement' } else { 'explorer.exe' } }
+    function Get-HostProcessIds { if ($script:Live) { 43 } }
+    function Invoke-Guardian { param($Arguments,$Label) $script:Registered=$true; [pscustomobject]@{ ExitCode=0 } }
+    function Test-ExplorerShell { return ($script:Shell -and $script:Case -ne 'no-shell') }
+    function Stop-Process { param($Id,[switch]$Force) $script:Live=$false; $script:Shell=$true; $script:Guardian.ExitCode=3 }
+    function Get-RecoveryDialog { param($GuardianId) if ($script:Case -ne 'missing-dialog') { [pscustomobject]@{ Handle=77 } } }
+    function Save-Screen { param($Name) return $Name }
+    function Save-UiaDump { param($Handle,$Name) return $Name }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:RecoveryVerdicts[$Check]=$Verdict }
+    function Send-KeyDown { param($Name) Assert-Equal $Name SHIFT 'native held key'; $script:Held=$true }
+    function Send-KeyUp { param($Name) Assert-Equal $Name SHIFT 'released key'; $script:Held=$false }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+        $missing = $ArgumentList -like '*--take-over*'
+        if ($missing) { Assert-True (-not (Test-Path -LiteralPath $env:SUBZERODEV_WM_HOST_EXE)) 'missing host really absent' }
+        else { Assert-True $script:Held 'Shift is held while Guardian enters' }
+        $p = [pscustomobject]@{ ExitCode=$(if ($missing) { if ($script:Case -eq 'wrong-missing-exit') { 0 } else { 4 } } else { 0 }); ThrowOnWait=($script:Case -eq 'shift-error' -and -not $missing) }
+        $p | Add-Member ScriptMethod WaitForExit { param($Ms) if ($this.ThrowOnWait) { throw 'shift wait failed' }; return $true }
+        return $p
+    }
+    try {
+        foreach ($case in @('normal','missing-dialog','no-shell','wrong-missing-exit','shift-error')) {
+            $script:Case=$case; $script:Registered=$true; $script:Held=$false; $script:Shell=$false
+            $script:RecoveryVerdicts=@{}
+            [IO.File]::WriteAllBytes($path,$bytes)
+            $env:SUBZERODEV_WM_HOST_EXE='original-host-override'
+            $errorText=$null
+            try { Invoke-ProbeRecovery } catch { $errorText=$_.Exception.Message }
+            if ($case -eq 'normal') {
+                Assert-True (-not $errorText) "normal recovery entry point: $errorText"
+                Assert-Equal $script:RecoveryVerdicts.Count 5 'all five real paths observed'
+                Assert-True (-not @($script:RecoveryVerdicts.Values | Where-Object { $_ -ne 'Pass' }).Count) 'all five checks pass only on matching native boundaries'
+            } else { Assert-True $errorText "recovery rejects $case" }
+            Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($path))) ([Convert]::ToBase64String($bytes)) 'settings restored byte for byte after every outcome'
+            Assert-Equal $env:SUBZERODEV_WM_HOST_EXE 'original-host-override' 'host override restored after every outcome'
+            Assert-True (-not $script:Held) 'Shift released even when waiting throws'
+        }
+    } finally {
+        $env:SUBZERODEV_WM_HOST_EXE=$before
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+Pass 'Recovery entry point rejects failed ownership, missing dialogs and wrong exits, and restores settings, environment and held keys.'
+
+& {
+    $chord = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Send-Chord' }, $true)
+    Invoke-Expression $chord.Extent.Text
+    function Start-Sleep { param($Milliseconds) }
+    function Send-KeyDown { param($Name) $script:Keys += "down:$Name"; if ($script:Failure -eq 'second-down' -and $Name -eq 'ALT') { throw 'native key-down error' } }
+    function Send-KeyTap { param($Name) $script:Keys += "tap:$Name"; if ($script:Failure -eq 'tap') { throw 'native tap error' } }
+    function Send-KeyUp { param($Name) $script:Keys += "up:$Name"; if ($script:Failure -eq 'release' -and $Name -eq 'ALT') { throw 'native release error' } }
+    foreach ($failure in @('tap','second-down','release','none')) {
+        $script:Failure=$failure; $script:Keys=@(); $message=$null
+        try { Send-Chord @('CTRL','ALT') 'R' } catch { $message=$_.Exception.Message }
+        Assert-Equal (($script:Keys | Select-Object -Last 2) -join ',') 'up:ALT,up:CTRL' 'all attempted modifiers released despite input errors'
+        if ($failure -eq 'none') { Assert-True (-not $message) 'successful chord returns normally' }
+        else { Assert-True ($message -like 'native * error') 'original input error reported' }
+    }
+}
+Pass 'Actual Send-Chord releases all attempted modifiers after key-down, tap and release errors.'
