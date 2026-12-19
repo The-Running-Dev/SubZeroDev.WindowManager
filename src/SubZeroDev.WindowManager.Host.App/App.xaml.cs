@@ -234,7 +234,8 @@ public sealed partial class App : Application
 
             // The notification area and other programs' app bars: both are Explorer's taskbar's to answer.
             var feeds = _feeds;
-            _trayHost = TrayHost.Start(hooked, line => log.Write(LogLevel.Warning, "tray", line),
+            _trayHost = TrayHost.Start(hooked, line => log.Write(
+                line.StartsWith("TaskbarTraceStarted:", StringComparison.Ordinal) ? LogLevel.Info : LogLevel.Warning, "tray", line),
                 new TrayAppBars(monitors, workArea, PrimaryTaskbar));
             _trayHost.IconsChanged += (_, _) => feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
             feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));

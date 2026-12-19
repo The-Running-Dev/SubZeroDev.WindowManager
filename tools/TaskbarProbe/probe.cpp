@@ -84,11 +84,17 @@ static void Tick()
     {
     case 0: Result("SetProgressState-none", taskbar->SetProgressState(app, TBPF_NOPROGRESS)); break;
     case 1: Result("SetProgressState-indeterminate", taskbar->SetProgressState(app, TBPF_INDETERMINATE)); break;
-    case 2: Result("SetProgressValue-17-of-100", taskbar->SetProgressValue(app, 17, 100)); break;
+    case 2:
+        Result("SetProgressState-normal", taskbar->SetProgressState(app, TBPF_NORMAL));
+        Result("SetProgressValue-17-of-100", taskbar->SetProgressValue(app, 17, 100));
+        break;
     case 3: Result("SetProgressValue-61-of-100", taskbar->SetProgressValue(app, 61, 100)); break;
     case 4: Result("SetProgressState-paused", taskbar->SetProgressState(app, TBPF_PAUSED)); break;
     case 5: Result("SetProgressState-error", taskbar->SetProgressState(app, TBPF_ERROR)); break;
     case 6:
+        // Progress takes precedence over overlays on a host button. Clear it so
+        // the next two observations can actually see the overlay descriptions.
+        Result("SetProgressState-before-overlay", taskbar->SetProgressState(app, TBPF_NOPROGRESS));
         Result("SetOverlayIcon-warning", taskbar->SetOverlayIcon(app, LoadIconW(nullptr, IDI_WARNING), L"Taskbar probe warning"));
         break;
     case 7:

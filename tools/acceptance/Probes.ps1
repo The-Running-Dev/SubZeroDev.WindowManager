@@ -104,6 +104,7 @@ function Test-InMenuMode { param($Window) ([WmAcc]::GuiFlags([uint32]$Window.Thr
 
 function Invoke-ProbeAltTab {
     param([int] $Commits = 10, [int] $Cancels = 5)
+    try {
     $gate = 'S31'
     $since = [DateTimeOffset]::UtcNow
     $a = Start-FixtureWindow 'WM-ACC-A' 'LightSalmon' 80 100
@@ -123,7 +124,7 @@ function Invoke-ProbeAltTab {
     Start-Sleep -Milliseconds 300
     Add-Observation $gate 'menu-mode-detector-works' $(if ($control) { 'Pass' } else { 'Inconclusive' }) $(if ($control) { 'a lone Alt tap put the fixture into menu mode, so the detector can see it' } else { 'a lone Alt tap did not reach menu mode; the menu-closed checks below are not trustworthy' })
 
-    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $overlayColours = @(); $iterations = @()
+    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $pictures = 0; $liveUpdates = 0; $iterations = @()
     for ($i = 1; $i -le $Commits; $i++) {
         $steps = 1 + ($i % 2)           # one Tab, then two Tabs, alternating
         $expected = $mru[$steps]
@@ -135,9 +136,22 @@ function Invoke-ProbeAltTab {
         if ($overlay) {
             $overlaySeen++
             if ($i -le 2) {
-                Start-Sleep -Milliseconds 400
+                $painted = Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition {
+                    (Get-RegionColourRatio $overlay 'LightSalmon') -ge 0.005 -and
+                    (Get-RegionColourRatio $overlay 'LightGreen') -ge 0.005 -and
+                    (Get-RegionColourRatio $overlay 'Khaki') -ge 0.005
+                }
+                if ($painted) { $pictures++ }
                 $evidence += (Save-Screen "alttab-overlay-$i")
-                $overlayColours += (Get-RegionColourCount $overlay.Left $overlay.Top $overlay.Right $overlay.Bottom)
+                if ($i -eq 2) {
+                    [WmAcc]::PostKey($a.Handle, 0x76)
+                    $updated = Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition {
+                        (Get-RegionColourRatio $overlay 'DeepSkyBlue') -ge 0.005 -and
+                        (Get-RegionColourRatio $overlay 'LightSalmon') -lt 0.002
+                    }
+                    if ($painted -and $updated) { $liveUpdates++ }
+                    $evidence += (Save-Screen 'alttab-overlay-updated')
+                }
             }
         }
         $overlayMs = if ($overlay) { [int]$overlayClock.ElapsedMilliseconds } else { -1 }
@@ -167,8 +181,9 @@ function Invoke-ProbeAltTab {
     Add-Observation $gate 'overlay-appears' (Get-Verdict -Attempts $Commits -Successes $overlaySeen) "a new host window was visible during $overlaySeen of $Commits sequences. Per iteration: $($iterations -join ' | ')"
     $menuVerdict = if (-not $control) { 'Inconclusive' } else { Get-Verdict -Attempts $Commits -Successes $okMenu }
     Add-Observation $gate 'alt-release-leaves-menu-bar-closed' $menuVerdict "foreground app was in menu mode after $menuOpened of $Commits Alt releases (0xE8 mask). Per iteration: $($iterations -join ' | ')"
-    $colourText = if ($overlayColours.Count) { ' distinct colours sampled in the overlay: ' + ($overlayColours -join ', ') } else { ' no overlay was captured' }
-    Add-Observation $gate 'live-thumbnails' Inconclusive ("a person must confirm the thumbnails in the screenshots show the windows' contents;" + $colourText) $evidence
+    $pictureAttempts = [Math]::Min(2, $Commits)
+    $pictureVerdict = if ($pictureAttempts -lt 2) { 'Inconclusive' } elseif ($pictures -eq 2 -and $liveUpdates -eq 1) { 'Pass' } else { 'Fail' }
+    Add-Observation $gate 'live-thumbnails' $pictureVerdict ("$pictures of $pictureAttempts overlays contained all three fixtures' paint; $liveUpdates of 1 open overlays replaced A's LightSalmon with DeepSkyBlue after a real source repaint") $evidence
 
     # Cancel with Esc: the foreground window must not change.
     $okCancel = 0
@@ -188,6 +203,11 @@ function Invoke-ProbeAltTab {
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-during-alttab' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
     Stop-Fixtures
+    }
+    finally {
+        # A capture/UIA error must never strand a modifier in the guest session.
+        Send-KeyUp ALT
+    }
 }
 
 # Whether the layout the host shows in the current mode places a plugin: the user's saved default if there is one,
@@ -252,21 +272,27 @@ function Invoke-ProbeHover {
         $preview = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-HostWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
         if (-not $preview) { Write-Host ('hover attempt {0} of 3 opened no host window' -f $attempt) }
     }
-    $shot = Save-Screen 'hover-open'
     if (-not $preview) {
+        $shot = Save-Screen 'hover-open'
         Add-Observation $gate 'preview-opens' Fail 'no new host window appeared within 4 s of hovering the running-windows button' @($shot)
         Stop-Fixtures; return
     }
+    # Opening the native window precedes the worker's asynchronous state update and
+    # XAML layout. Wait for the actual source paint, not merely a new HWND.
+    $painted = [bool](Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition { (Get-RegionColourRatio $preview 'Plum') -ge 0.05 })
+    $shot = Save-Screen 'hover-open'
     Add-Observation $gate 'preview-opens' Pass ('a host window appeared: "' + $preview.Title + '"') @($shot)
-    $colours = Get-RegionColourCount $preview.Left $preview.Top $preview.Right $preview.Bottom
-    Add-Observation $gate 'preview-shows-live-picture' Inconclusive "sampled $colours distinct colours in the preview; a person must confirm it shows the window" @($shot)
-    # Update path: change the fixture's title and expect the preview or button to follow.
+    Add-Observation $gate 'preview-shows-live-picture' $(if ($painted) { 'Pass' } else { 'Fail' }) 'the popup must contain the fixture paint (at least 5% Plum); a blank frame does not count' @($shot)
+    # Cue a repaint without moving the real pointer or transferring focus from the
+    # hovered button. This proves the registered thumbnail updates while open.
+    [WmAcc]::PostKey($a.Handle, 0x76)
+    $updated = [bool](Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition { (Get-RegionColourRatio $preview 'DeepSkyBlue') -ge 0.05 -and (Get-RegionColourRatio $preview 'Plum') -lt 0.01 })
+    Add-Observation $gate 'preview-updates-while-open' $(if ($painted -and $updated) { 'Pass' } else { 'Fail' }) 'the same open popup must replace Plum with DeepSkyBlue after the fixture repaints' @((Save-Screen 'hover-updated'))
     Move-MouseTo ($point.X + 10) ($point.Y)
     Start-Sleep -Milliseconds 400
     Move-MouseTo ([Math]::Max(5, $panel.Left + 5)) ([Math]::Max(5, $panel.Top - 200))
     $closed = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { -not (@(Get-HostWindows | Where-Object { $_.Handle -eq $preview.Handle }).Count) }
     Add-Observation $gate 'preview-closes' $(if ($closed) { 'Pass' } else { 'Fail' }) $(if ($closed) { 'the preview window closed after the pointer left' } else { 'the preview was still visible 4 s after the pointer left' }) @((Save-Screen 'hover-after-leave'))
-    Add-Observation $gate 'preview-updates-while-open' Skipped 'not scripted: needs a window that repaints on cue; check by hand'
     Stop-Fixtures
 }
 
@@ -482,11 +508,29 @@ function Invoke-ProbeTaskbarTransport {
     $process = Start-Process -FilePath $exe -ArgumentList @('"' + $log + '"') -PassThru
     $window = $null
     $forced = $false
+    $badgeText = @(); $badgeEvidence = @()
     try {
-        $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -ProcessId @([uint32]$process.Id) | Select-Object -First 1 }
+        # A console executable can also own a console window. Closing the first
+        # process window can kill the probe before its cleanup/end record.
+        $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.TaskbarProbe' | Select-Object -First 1 }
         $ready = Wait-Until -TimeoutMs 20000 -PollMs 250 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).Readiness }
         if (-not $ready -and $window) { [WmAcc]::PostKey($window.Handle, 0x75); $forced = $true }
-        [void](Wait-Until -TimeoutMs 50000 -PollMs 500 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).SequencesEnded -ge 1 })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($Mode -eq 'Host') {
+                foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
+                    foreach ($text in @(Get-TaskbarProbeBadgeText $panel.Handle)) {
+                        if ($text -in @('17%', '61%', 'Taskbar probe warning', 'Taskbar probe information') -and $badgeText -notcontains $text) {
+                            $badgeText += $text
+                            $badgeEvidence += (Save-Screen ('taskbar-badge-' + $badgeText.Count))
+                            $badgeEvidence += (Save-UiaDump $panel.Handle ('taskbar-badge-' + $badgeText.Count))
+                        }
+                    }
+                }
+            }
+            if ((Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).SequencesEnded -ge 1) { break }
+            Start-Sleep -Milliseconds 150
+        } while ($clock.ElapsedMilliseconds -lt 50000)
     }
     finally {
         if ($window) { [WmAcc]::Close($window.Handle) }
@@ -508,14 +552,14 @@ function Invoke-ProbeTaskbarTransport {
     $trace = $null
     if ($TracePath -and (Test-Path -LiteralPath $TracePath)) { $trace = Get-TraceFacts -Lines (Read-SharedLines $TracePath) }
     $traceFailed = @(Get-HostLogLines | Where-Object { $_.Message -match 'TaskbarTraceFailed' }).Count -gt 0
-    $verdict = Get-TaskbarTransportVerdict -Probe $facts -Trace $trace -TraceFailedInLog $traceFailed -Baseline $baseline
+    $verdict = Get-TaskbarTransportVerdict -Probe $facts -Trace $trace -TraceFailedInLog $traceFailed -Baseline $baseline -BadgeText $badgeText
     $traceText = 'host trace: none'
     if ($trace) {
         $distinct = if (@($trace.Distinct).Count) { @($trace.Distinct) -join ', ' } else { 'none' }
         $traceText = ('host trace: {0} messages, distinct: {1}' -f $trace.Messages, $distinct)
     }
     $shot = Save-Screen 'taskbar-transport'
-    $evidence = @($log, $shot)
+    $evidence = @($log, $shot) + $badgeEvidence
     if ($TracePath -and (Test-Path -LiteralPath $TracePath)) { $evidence += $TracePath }
     Add-Observation $gate 'taskbar-transport-probe-vs-host' $verdict.Verdict ("the probe against the host shell: $summary. $traceText. $($verdict.Reason)") $evidence
     if (@($facts.FailedDetail).Count) { Add-Observation $gate 'taskbar-native-call-failures' Fail ('failed calls: ' + (@($facts.FailedDetail) -join ' | ')) @($log) }

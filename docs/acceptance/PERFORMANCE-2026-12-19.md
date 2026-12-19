@@ -1,6 +1,6 @@
 # Heartbeat, DWM and 300-window performance investigation
 
-Candidate: r16, from this pull request's CI release artifact. Its exact build commit, workflow run and SHA-256 are recorded in [bootstrap-build.json](bootstrap-build.json). Native acceptance remains open until the new candidate is run in the VM.
+The native r16 run completed: 50 Pass, 0 Fail, 9 Inconclusive and 9 Skipped. It recorded no heartbeat scheduler-delay warnings or DWM thumbnail refusals. [The r16 evidence assessment](R16-RESULTS-2026-12-19.md) separates those results from the remaining visual, badge and hardware acceptance gates. The next candidate must rerun the corrected paint and badge checks; a green orchestration run alone does not close acceptance. The current downloadable candidate's exact build commit, workflow run and SHA-256 are recorded in [bootstrap-build.json](bootstrap-build.json).
 
 ## Evidence and fixes
 
