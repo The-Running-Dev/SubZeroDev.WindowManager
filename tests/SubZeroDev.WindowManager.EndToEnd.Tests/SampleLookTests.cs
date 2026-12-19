@@ -68,6 +68,9 @@ public sealed partial class SampleLookTests
         HostRun.RequireDesktop();
         using var run = HostRun.Create();
         WriteSettings(run, Glass);
+        var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(HostRun.ContentDirectory, "layouts", "subzerodev.sample.json")))!;
+        layout["panels"]![0]!["behaviour"] = "overlay";
+        run.WriteDataFile(Path.Combine("layouts", "subzerodev.sample.json"), layout.ToJsonString());
         run.Start(HostRun.HostExe);
         var status = await run.WaitForAsync(s => (string?)s["theme"]!["id"] == Glass && Live(s), Startup);
         var handle = (nint)(long)status["panels"]![0]!["handle"]!;
@@ -80,6 +83,13 @@ public sealed partial class SampleLookTests
             var frame = ReadShape(handle, region);
             Assert.Equal(frame.Window.Right - frame.Window.Left, frame.Client.Right);
             Assert.Equal(frame.Window.Bottom - frame.Window.Top, frame.Client.Bottom);
+
+            // Exercise the same zero-content layout as an auto-hide strip without
+            // moving the real cursor. An overlay avoids shell app-bar reflow.
+            Resize(handle, frame.Client.Right, 2);
+            await AssertShapeAsync(handle, region, rounded: false);
+            Resize(handle, frame.Client.Right, frame.Client.Bottom);
+            await AssertShapeAsync(handle, region, rounded: true);
 
             WriteSettings(run, Retro);
             await run.WaitForAsync(s => (string?)s["theme"]!["id"] == Retro, Settle);
@@ -129,7 +139,8 @@ public sealed partial class SampleLookTests
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         while (DateTime.UtcNow < deadline);
-        Assert.Fail($"The native window region did not become {(rounded ? "a rounded inset" : "rectangular")}.");
+        var last = ReadShape(handle, region);
+        Assert.Fail($"The native window region did not become {(rounded ? "a rounded inset" : "rectangular")}: kind={last.Kind}, height={last.Client.Bottom}, region=[{last.Box.Left},{last.Box.Top},{last.Box.Right},{last.Box.Bottom}].");
     }
 
     private static (int Kind, Rect Box, Rect Window, Rect Client, double Scale) ReadShape(nint handle, nint region)
@@ -151,6 +162,19 @@ public sealed partial class SampleLookTests
         }
     }
 
+    private static void Resize(nint handle, int width, int height)
+    {
+        var previous = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            Assert.True(SetWindowPos(handle, 0, 0, 0, width, height, 0x16));
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
     [LibraryImport("gdi32.dll")] private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
@@ -163,6 +187,7 @@ public sealed partial class SampleLookTests
     [LibraryImport("user32.dll")] private static partial nint SetThreadDpiAwarenessContext(nint context);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint handle, out Rect rect);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetClientRect(nint handle, out Rect rect);
+    [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetWindowPos(nint handle, nint after, int x, int y, int width, int height, uint flags);
 
     private static bool Live(JsonObject status) =>
         Plugins.All(id => status["contributions"]!.AsArray().Any(c => (string?)c!["plugin"] == id && c["reason"] is null))

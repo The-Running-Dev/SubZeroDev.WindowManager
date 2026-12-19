@@ -274,7 +274,11 @@ public sealed unsafe class PanelWindow
         }
 
         var surface = Panel.Surface;
-        if (surface is null)
+        // An auto-hide strip can be thinner than the template's inset. Never
+        // retain an expanded region whose top lies outside that tiny HWND.
+        if (surface is null || Collapsed || surface.ActualWidth <= 0 || surface.ActualHeight <= 0
+            || Panel.ActualWidth <= surface.Margin.Left + surface.Margin.Right
+            || Panel.ActualHeight <= surface.Margin.Top + surface.Margin.Bottom)
         {
             if (_shape is not null && SetWindowRgn(Handle, 0, true) != 0)
             {
@@ -284,7 +288,7 @@ public sealed unsafe class PanelWindow
             return;
         }
 
-        if (surface.ActualWidth <= 0 || surface.ActualHeight <= 0 || Panel.XamlRoot is null)
+        if (Panel.XamlRoot is null)
         {
             return;
         }
