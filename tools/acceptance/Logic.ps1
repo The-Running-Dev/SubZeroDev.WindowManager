@@ -263,14 +263,11 @@ function Set-PresetInSettingsText {
 # Everything the suite cannot settle. Reported as Skipped observations and listed in the report.
 function Get-StillManual {
     return @(
-        'S24.1 / S24.9 and issue #28: notification certificate trust, notification access and the switch need the real machine and its certificate store',
         'S27.4: radio control from an unpackaged process, DDC/CI brightness and the built-in panel need real hardware',
-        'S29.3: whether the taskbar button visibly draws progress and the overlay; the run compares the probe with an Explorer baseline and the host trace, but only looking at the taskbar settles it',
-        'S29.4: jump lists beyond the readable subset need real applications with their own jump lists',
-        'S30 / S31 / S14.4 judgement calls: whether thumbnails, menus and the two sample presets look right in the attached screenshots',
-        'A real second monitor and 150 % DPI: a VM has one virtual display and no supported way to change its scale unattended',
-        'The sign-in password if the guest is not set to sign in automatically',
-        'A week of daily use and the three open design questions'
+        'S12.1 / S12.2: real second-monitor hotplug and mixed 100 % / 150 % DPI on the intended graphics driver',
+        'S12.3: an actual exclusive-fullscreen game or presentation on the intended graphics driver',
+        'S22: physical audio/network endpoints and battery/AC transitions where the machine has a battery',
+        'Native sleep/resume and a week of daily use on the intended machine'
     )
 }
 

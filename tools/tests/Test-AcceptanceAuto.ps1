@@ -298,10 +298,10 @@ foreach ($name in 'Coexistence', 'WinX', 'Hover', 'AltTab', 'Desktop', 'Explorer
 Pass 'every scripted gate maps onto a -Test value the manual runner accepts.'
 
 $still = @(Get-StillManual)
-foreach ($needle in 'S24.1', 'S27.4', 'S29.3', 'S29.4', 'S30 / S31', '150 %', 'password', 'week of daily use') {
+foreach ($needle in 'S27.4', 'S12.1 / S12.2', '150 %', 'S12.3', 'S22', 'sleep/resume', 'week of daily use') {
     Assert-True (@($still | Where-Object { $_ -like "*$needle*" }).Count -ge 1) "still-manual list mentions $needle"
 }
-Pass 'the still-manual list names every item a script cannot settle.'
+Pass 'the still-manual list names physical-device and sustained-use coverage; VM failures remain in their observed rows.'
 
 $probeLog = @(
     '2026-11-07T10:00:00.000Z qpc=1 run=0 TaskbarButtonCreated-received hwnd=0x1',
