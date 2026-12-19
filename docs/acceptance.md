@@ -8,7 +8,7 @@ A script can run most VM checks and collect the evidence: see the [scripted acce
 
 ## Remaining gates
 
-The [19 December VM visual review](acceptance/VISUAL-REVIEW-2026-12-19.md) supersedes the older unconfirmed status for the native paths it explicitly records. r17 proves live hover/Alt+Tab repainting, visible native taskbar badges, repeated Win+X clicks and normal Explorer restoration. Its five appearance pictures exposed frame/backdrop/capture defects, now corrected pending fresh VM evidence. The review separates actual physical-device checks from software fixtures that can run in a VM; it does not close the remaining rows wholesale.
+The [19 December VM visual review](acceptance/VISUAL-REVIEW-2026-12-19.md) supersedes the older unconfirmed status for the native paths it explicitly records. r17 proved live hover/Alt+Tab repainting, visible native taskbar badges, repeated Win+X clicks and normal Explorer restoration. Its five appearance pictures exposed frame/backdrop/capture defects. Those defects are corrected and all five fresh r18 static visual checks pass. The native r18 run records 55 Pass, 0 Fail, 5 Inconclusive (the separately reviewed pictures), and 8 Skipped; the raw verdicts are preserved. The review separates actual physical-device checks from software fixtures that can run in a VM; it does not close the remaining rows wholesale.
 
 | Area | Evidence still needed | Where to run | Completion rule |
 | --- | --- | --- | --- |

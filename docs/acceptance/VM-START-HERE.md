@@ -1,4 +1,4 @@
-# WindowManager acceptance VM — r17
+# WindowManager acceptance VM — r18
 
 For the existing unattended Hyper-V fixture, use [Automated VM acceptance](AUTOMATION.md). The host handles sign-ins and collects evidence; the commands below are the manual VM alternative.
 
@@ -10,8 +10,8 @@ Open **64-bit Windows PowerShell** as your normal test user and paste:
 
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-19-r17/tools/Start-AcceptanceVM.ps1'
-& ([scriptblock]::Create($setup)) -InstallDirectory 'C:\WindowManager-r17' -NoLaunch
+$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-19-r18/tools/Start-AcceptanceVM.ps1'
+& ([scriptblock]::Create($setup)) -InstallDirectory 'C:\WindowManager-r18' -NoLaunch
 ```
 
 Keep the terminal open until it prints the installation path. Setup verifies both the public bundle SHA-256 and the inner CI application hash. The fresh folder avoids conflicting with an older candidate's receipt. A repeat verifies and reuses this same candidate; unrelated or changed files are refused. Setup leaves Explorer enabled. Omit `-NoLaunch` to open the instructions and start WindowManager beside Explorer.
@@ -23,23 +23,23 @@ The inner `acceptance-artifacts.json` records the application build's exact comm
 For coexistence checks, in the same terminal:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm
 ```
 
 For the full replacement-shell test, take another snapshot and open **PowerShell as administrator** inside the VM:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -AllowSignOut
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -AllowSignOut
 ```
 
-Leave the console alone while the script sends keys and clicks. Sign back into the same test account at both sign-outs. The scheduled task resumes the run, restores Explorer and checks recovery. Results and the evidence ZIP are in `C:\WindowManager-r17\acceptance-results`. Do not launch a second run while one awaits sign-in.
+Leave the console alone while the script sends keys and clicks. Sign back into the same test account at both sign-outs. The scheduled task resumes the run, restores Explorer and checks recovery. Results and the evidence ZIP are in `C:\WindowManager-r18\acceptance-results`. Do not launch a second run while one awaits sign-in.
 
-Read the [r17 investigation and acceptance checks](PERFORMANCE-2026-12-19.md), [scripted workflow](VM-SCRIPTED.md) and [manual workflow](VM-MANUAL.md). In particular, inspect the real Alt+Tab/hover images and host-log heartbeat/DWM diagnostics. An inconclusive gate still needs a person; installation or a successful script exit is not native acceptance.
+Read the [r18 visual qualification and hardware checklist](VISUAL-REVIEW-2026-12-19.md), [earlier performance investigation](PERFORMANCE-2026-12-19.md), [scripted workflow](VM-SCRIPTED.md) and [manual workflow](VM-MANUAL.md). The five remaining r18 appearance pictures have already passed direct review. New inconclusive observations still need assessment; installation or a successful script exit is not native acceptance.
 
 Recovery from an elevated VM PowerShell:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -Abort
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -Abort
 ```
 
 If the guest cannot open a terminal, restore the hypervisor snapshot. Physical radio/DDC/CI/panel checks, real multi-monitor DPI behavior and the week of daily use remain separate. Earlier `acceptance-build.json` and dated handoffs describe historical candidates, not this bundle.

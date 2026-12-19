@@ -2,7 +2,11 @@
 
 ## Evidence inspected
 
-All five remaining appearance observations from [native r17 run 50497291239](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50497291239) were inspected directly. Evidence is the unmodified PNGs under `guest-evidence/Standard/restored/acceptance-results` in artifact `vm-evidence-50497291239-1-SzaVerify01`, guest run `c41760903a9c4366a798e55d5331b407`. The guest used Windows 26300.9457 and one 1024 × 768 virtual display. The reference is [samples.md](../samples.md).
+All five remaining appearance observations were inspected directly in r17, corrected, and inspected again in [native r18 run 50505522737](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50505522737). **The five fresh r18 static visual checks pass.** The reference and unmodified replacement-mode sample pair are in [samples.md](../samples.md).
+
+## r17 findings before correction
+
+The original [native r17 run 50497291239](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50497291239) retains the before evidence: unmodified PNGs under `guest-evidence/Standard/restored/acceptance-results` in artifact `vm-evidence-50497291239-1-SzaVerify01`, guest run `c41760903a9c4366a798e55d5331b407`. The guest used Windows 26300.9457 and one 1024 × 768 virtual display.
 
 | Check | r17 screenshot | Finding |
 | --- | --- | --- |
@@ -24,7 +28,43 @@ The coexistence picture is taken after the existing stability wait, rather than 
 
 Clipping also clears when an auto-hide strip or other small layout cannot fit the template's inset, then returns on expansion. A 2-pixel panel with a stale region starting 5 pixels below its origin was reproduced by the native regression before this correction.
 
-Verification: the real-host `Sample_surface_has_no_native_frame_and_glass_shape_is_cleared_on_retro_reload` entry point passes on a 125% display, checking the native style, window/client dimensions, rounded inset, excluded corner, included centre, 2-pixel shrink/expansion, and glass → retro → glass reload. It uses an overlay layout to resize the real HWND without sending desktop input. The acceptance entry-point checks pass under Windows PowerShell 5.1 and PowerShell 7. Restoring the frame-style defect fails the native assertion (`Expected: 0; Actual: 4194304`); restoring the old capture order fails its entry-point regression. Fresh VM pictures are required to qualify the repaired rendering.
+Verification: the real-host `Sample_surface_has_no_native_frame_and_glass_shape_is_cleared_on_retro_reload` entry point passes on a 125% display, checking the native style, window/client dimensions, rounded inset, excluded corner, included centre, 2-pixel shrink/expansion, and glass → retro → glass reload. It uses an overlay layout to resize the real HWND without sending desktop input. The acceptance entry-point checks pass under Windows PowerShell 5.1 and PowerShell 7. Restoring the frame-style defect fails the native assertion (`Expected: 0; Actual: 4194304`); restoring the old capture order fails its entry-point regression.
+
+## r18 qualification after correction
+
+The protected-main workflow started the fixture, exercised coexistence, signed into the replacement shell, and restored Explorer. All three stages passed. Scenario times were 19 December 2026 15:35:00.9446077–15:54:06.0018809 UTC. The guest was `SzaVerify01`, run `66156c962d4d4f229817fed7c1b5c7b7`, Windows 11 Pro 26300.9457, Windows PowerShell 5.1, one 1024 × 768 virtual display.
+
+Evidence is [artifact `vm-evidence-50505522737-1-SzaVerify01`](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50505522737/artifacts/17317387324), SHA-256 `2020cb771a1a889e7b91dd2bb80da7431cebfb6a117f33c175a5bf7933d1a929`. The following unmodified pictures are under `guest-evidence/Standard/restored/acceptance-results`:
+
+| Check | r18 screenshot | Direct visual result |
+| --- | --- | --- |
+| Coexistence panel | `coexistence-coexistence-20261219-154331-672.png` | **Pass.** Apps and clock have loaded; Explorer's taskbar and host panel are both visible. No plugin-ID placeholders or unwanted native white frame. |
+| Coexistence glass | `coexistence-preset-glass-20261219-154411-517.png` | **Pass.** Rounded inset pill, cyan launcher, legible controls and clock. Wallpaper remains visible outside the pill and corners; no rectangular backdrop/frame surrounds it. |
+| Coexistence retro | `coexistence-preset-retro-20261219-154414-968.png` | **Pass.** Opaque gray square panel, navy pixel icon, legible black text and intended bevels. Explorer's taskbar remains below it. The intended thin top bevel is not the former native outer frame. |
+| Replacement glass | `replacement-run-preset-glass-20261219-155014-506.png` | **Pass.** Explorer is absent, wallpaper reaches the screen edges, and the bottom glass pill has clean inset rounded edges. Controls are loaded and legible. |
+| Replacement retro | `replacement-run-preset-retro-20261219-155017-964.png` | **Pass.** Explorer is absent, wallpaper has no native white frame, and the opaque square panel has the intended bevels and legible controls. |
+
+The native observations remain **55 Pass, 0 Fail, 5 Inconclusive, 8 Skipped**. The five Inconclusive rows request screenshot review; the independent static review above adds **5/5 Pass** without changing the raw CSV or claiming 60 automated passes. The eight skips cover coexistence hover and desktop panel (replacement covers them), desktop-icons listing in both modes, exclusive fullscreen in both modes, real jump-list sources, and disabled-switcher fallback. These are not visual failures, but omitted paths remain unqualified.
+
+Fresh r18 native observations also pass live hover open/repaint/close, 20/20 Win+X mouse selections with focus, 10/10 Alt+Tab commits with the menu bar closed, 5/5 Esc cancels, all three live overlay pictures and a source repaint, and the taskbar transport sequence with both progress values and both overlay descriptions visible in paired screenshots/UIA trees. Both Explorer and host probes completed 12 native calls without failure or deadline expiry.
+
+The repository's sample copies match the original replacement PNGs byte for byte: glass SHA-256 `11d01db9c59959b951293cda6262b62797dfaf66a90a8f905cfb1f11aaa391c8`; retro SHA-256 `09c043dce2342b7a3ec64d4e51f4a2a1518a7e23f756fde23f93230986172492`.
+
+The final host log has four `WindowGone` warnings during fixture teardown. It has no heartbeat timeout/scheduler warning, DWM thumbnail refusal, or undecoded taskbar warning. This is a result for this run, not proof that all timing or graphics-driver issues are eliminated. Static screenshots do not prove animation smoothness or changing acrylic compositing.
+
+The immutable [r18 bundle](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/tag/acceptance-vm-2026-12-19-r18) has SHA-256 `f35496a4e2f5ff235d4d82d97ec344c999bb6e410cfdcc270f521ad8132877e6`. Its app is `0.1.0-ci.101`, source head `9727020fc21db5506ad55375226e45e3b02c2626`, packaged CI merge `45797dc4e5c2cffa7d143808223db0827d96fc75`; the caller pins installer/provenance commit `14ade1ceb1b66db7532543a32e7b7e5d75c83e4e`. The bundle predates this final qualification write-up; the repository contains the latest review and sample images.
+
+All seven checks passed on `14ade1c`: 495 Core tests passed, 161 desktop tests passed, 11 skipped, no failures; the native surface regression passed. The earlier source-head CI run `50504430024` failed an older plugin diagnostic test, although the new surface regression passed there too. Its full assertion was:
+
+```text
+PluginTests.S2_5_and_S2_6_invalid_views_and_stale_patches_leave_the_shown_view
+Assert.Equal() Failure: Collections differ at index 0
+Expected: "ok"
+Actual:   ""
+PluginTests.cs:75
+```
+
+That test passed in the full suite on `14ade1c` without a product-code change for the diagnostic race. The failed attempt remains part of the CI record.
 
 ## What actually requires the intended hardware
 

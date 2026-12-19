@@ -24,12 +24,16 @@ An inset panel template can name its outer `Border` `PART_Surface`. The host use
 
 ## Screenshots
 
-Take both screenshots with the same layout and the same open windows.
+These unmodified r18 replacement-mode screenshots use the same layout and open window on the same 1024 × 768 guest. They come from [native run 50505522737](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50505522737), app `0.1.0-ci.101`. See the [five-check visual review](acceptance/VISUAL-REVIEW-2026-12-19.md) for provenance, findings and remaining hardware coverage.
 
 ### Glass
 
-_Screenshot to be added: `docs/images/sample-glass.png`._
+![Glass preset on the r18 replacement desktop](images/sample-glass.png)
+
+Source: `replacement-run-preset-glass-20261219-155014-506.png`.
 
 ### Retro
 
-_Screenshot to be added: `docs/images/sample-retro.png`._
+![Retro preset on the r18 replacement desktop](images/sample-retro.png)
+
+Source: `replacement-run-preset-retro-20261219-155017-964.png`.
