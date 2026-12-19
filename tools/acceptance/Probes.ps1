@@ -459,7 +459,8 @@ function Invoke-ProbeReplacementState {
     $shot = Save-Screen 'replacement-launcher'
     Add-Observation $gate 'windows-key-opens-launcher' $(if ($launcher) { 'Pass' } else { 'Fail' }) $(if ($launcher) { 'a lone real Windows key press opened a host popup' } else { 'no host popup after a lone Windows key press (the Start menu should stay closed)' }) @($shot)
     Close-OpenPopups
-    $problems = @(Get-HostProblems -Since ([DateTimeOffset]::UtcNow.AddMinutes(-15)))
+    $since = if ($LogonUtc -and $LogonUtc -ne [datetime]::MinValue) { [DateTimeOffset]$LogonUtc } else { [DateTimeOffset]$guardian[0].StartTime.ToUniversalTime() }
+    $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-since-sign-in' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 8 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
     return $true
 }
@@ -719,7 +720,7 @@ function Invoke-ProbeJumpListEvidence {
     $process = $null
     try {
         Close-OpenPopups
-        $process = Start-Process -FilePath $exe -ArgumentList ('--jump-list "{0}" "{1}" "SubZeroDev.Acceptance.JumpList.{2}"' -f $log, $receipt, $id) -PassThru -WindowStyle Hidden
+        $process = Start-Process -FilePath $exe -ArgumentList ('--jump-list "{0}" "{1}" "SubZeroDev.Acceptance.JumpList.{2}"' -f $log, $receipt, $id) -PassThru
         [void]$script:Acc.Fixtures.Add($process)
         $window = Wait-Until -TimeoutMs 15000 -Condition {
             Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.JumpListProbe' | Select-Object -First 1

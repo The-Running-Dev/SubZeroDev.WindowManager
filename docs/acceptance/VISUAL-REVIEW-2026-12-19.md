@@ -84,3 +84,17 @@ If native sleep/resume or a week of daily use is used for final acceptance, thos
 Notifications with Explorer absent and retained identity/AUMID activation (S24.1/S24.9), a disposable desktop-icons layout for right-click/rename/Recycle Bin restoration (S30), known real jump-list source apps (S29.4), disabled-switcher fallback (S31), other-desktop cloaking (S26.9), and destructive recovery/Shift-escape scenarios can be exercised in a disposable VM with the appropriate fixtures. They are coverage gaps, not physical-device blockers. Idle/reference performance also needs an idle controlled measurement, not a loaded build run.
 
 r17 already proves live hover and Alt+Tab repainting, four visible native progress/overlay labels, repeated Win+X pointer selection, menu-mask/commit/cancel behaviour, replacement Show Desktop checks and normal Explorer restoration. Those results do not qualify omitted desktop icons, every recovery route, mixed DPI or physical devices. See [R16-RESULTS-2026-12-19.md](R16-RESULTS-2026-12-19.md) for the earlier investigation and the native run artifact for individual observations.
+
+## r21 static recheck
+
+Directly inspected all five unmodified PNGs from [native r21 run 50527657978](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50527657978), artifact `vm-evidence-50527657978-1-SzaVerify01`, SHA-256 `a088452eee727613b774f742549a349f093204330b469b96bc396a94ea74af5e`. Paths below are relative to `guest-evidence/Standard/restored/acceptance-results`.
+
+| Check | Screenshot | Direct visual result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261219-192534-651.png` | Pass: loaded Apps/clock, panel above Explorer's taskbar, no placeholders or native frame. |
+| Coexistence glass | `coexistence-preset-glass-20261219-192614-327.png` | Pass: rounded inset pill, clean corners, legible cyan launcher/window item/clock; wallpaper outside the pill. |
+| Coexistence retro | `coexistence-preset-retro-20261219-192618-220.png` | Pass: opaque square gray panel, intended bevels, navy launcher, legible text; Explorer's taskbar remains below. |
+| Replacement glass | `replacement-run-preset-glass-20261219-193307-981.png` | Pass: clean bottom pill and edge-to-edge wallpaper, loaded controls; Explorer absent. |
+| Replacement retro | `replacement-run-preset-retro-20261219-193311-469.png` | Pass: clean square bottom panel with intended bevels, loaded controls and no wallpaper frame; Explorer absent. |
+
+This adds five static visual passes without altering the raw six Inconclusive observations. The sixth concerns the host-log time range, not appearance. The same run has seven software/fixture failures; these visual passes do not qualify those failed checks. Native r23 requalification is pending.

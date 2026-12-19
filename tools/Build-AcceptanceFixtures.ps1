@@ -7,10 +7,28 @@ $root = Split-Path $PSScriptRoot -Parent
 $output = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 if (@(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'Fixture output must be empty.' }
 $probe = Join-Path $output 'probe'
+# WindowsAppSDK does not track its merged manifest in dotnet clean's file list.
+# Invalidate that exact generated file after any earlier manifest-override build.
+$intermediate = Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe/obj'
+if (Test-Path -LiteralPath $intermediate) {
+    Get-ChildItem -LiteralPath $intermediate -Recurse -File -Filter app.manifest |
+        Where-Object { $_.Directory.Name -eq 'Manifests' } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+}
 dotnet publish (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe') -c Release --self-contained true -o $probe
 if ($LASTEXITCODE -ne 0) { throw 'Notification probe publish failed.' }
-dotnet publish (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe') -c Release --self-contained true -p:ApplicationManifest=app.acceptance-access.manifest -o (Join-Path $probe 'access')
+dotnet publish (Join-Path $PSScriptRoot 'NotificationAccess') -c Release --self-contained true -o (Join-Path $probe 'access')
 if ($LASTEXITCODE -ne 0) { throw 'Notification access helper publish failed.' }
+# Inspect the shipped apphosts, rather than trusting an incremental build's inputs.
+foreach ($identity in @(
+    @{ Path='SubZeroDev.WindowManager.NotificationProbe.exe'; Package='SubZeroDev.WindowManager.NotificationProbe'; App='Probe' },
+    @{ Path='access/NotificationAccess.exe'; Package='SubZeroDev.WindowManager.Notifications'; App='Access' }
+)) {
+    $apphost = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $probe $identity.Path)))
+    if ($apphost -notmatch ('packageName="' + [regex]::Escape($identity.Package) + '"') -or $apphost -notmatch ('applicationId="' + $identity.App + '"')) {
+        throw "The shipped $($identity.Path) has the wrong sparse-package identity."
+    }
+}
 dotnet publish (Join-Path $PSScriptRoot 'WindowLifetimeProbe') -c Release --self-contained true -o (Join-Path $probe 'window-lifetimes')
 if ($LASTEXITCODE -ne 0) { throw 'Window lifetime fixture publish failed.' }
 dotnet publish (Join-Path $PSScriptRoot 'ShellRoleProbe') -c Release --self-contained true -o (Join-Path $probe 'shell-role')
@@ -31,7 +49,7 @@ try {
             $helperManifest = [xml](Get-Content (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationProbe/Package/AppxManifest.xml') -Raw)
             $application = $manifest.ImportNode($helperManifest.Package.Applications.Application, $true)
             $application.SetAttribute('Id', 'Access')
-            $application.SetAttribute('Executable', 'acceptance-access\SubZeroDev.WindowManager.NotificationProbe.exe')
+            $application.SetAttribute('Executable', 'acceptance-access\NotificationAccess.exe')
             $extensions = @($application.ChildNodes | Where-Object LocalName -eq 'Extensions')
             foreach ($extension in $extensions) { [void]$application.RemoveChild($extension) }
             [void]$manifest.Package.Applications.AppendChild($application)

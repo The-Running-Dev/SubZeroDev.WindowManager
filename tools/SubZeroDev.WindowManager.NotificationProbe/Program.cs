@@ -98,17 +98,37 @@ var before = await Read();
 Report("existingToasts", before.Count);
 Report("existingApps", before.Select(n => n.AppInfo?.AppUserModelId).Distinct().Count());
 
-var manager = AppNotificationManager.Default;
+AppNotificationManager? manager = null;
+var producerAppId = "";
 try
 {
-    manager.Register();
     var marker = Guid.NewGuid().ToString("N");
-    var toast = new AppNotificationBuilder().AddText("SubZeroDev probe").AddText(marker).BuildNotification();
-    // --visible shows the pop-up, which may be what puts a notification in the history.
-    toast.SuppressDisplay = !args.Contains("--visible");
-    toast.Tag = "probe";
-    manager.Show(toast);
-    Report("ownShown", toast.Id != 0);
+    if (acceptance)
+    {
+        producerAppId = Windows.ApplicationModel.Package.Current.Id.FamilyName + "!Probe";
+        // The gate tests Windows history and AUMID launch, not WindowsAppSDK's
+        // separate COM callback registration. Send through the OS toast API using
+        // the fixture's real package AUMID; the production listener must read it.
+        var xml = new Windows.Data.Xml.Dom.XmlDocument();
+        xml.LoadXml($"<toast><visual><binding template=\"ToastGeneric\"><text>SubZeroDev probe</text><text>{marker}</text></binding></visual></toast>");
+        var toast = new ToastNotification(xml) { Tag = "probe", SuppressPopup = !args.Contains("--visible") };
+        Report("producerAppId", producerAppId);
+        ToastNotificationManager.CreateToastNotifier(producerAppId).Show(toast);
+        Report("ownShown", true);
+    }
+    else
+    {
+        manager = AppNotificationManager.Default;
+        Report("notificationSupported", AppNotificationManager.IsSupported());
+        Report("registering", true);
+        manager.Register();
+        Report("registered", true);
+        var toast = new AppNotificationBuilder().AddText("SubZeroDev probe").AddText(marker).BuildNotification();
+        toast.SuppressDisplay = !args.Contains("--visible");
+        toast.Tag = "probe";
+        manager.Show(toast);
+        Report("ownShown", toast.Id != 0);
+    }
     if (acceptance)
     {
         // A real producer remains alive while the shell reads and activates its notification.
@@ -134,15 +154,16 @@ try
         Report("ownAppName", seen.AppInfo?.DisplayInfo?.DisplayName);
     }
 
-    await manager.RemoveAllAsync();
+    if (acceptance) ToastNotificationManager.History.Remove("probe", producerAppId);
+    else await manager!.RemoveAllAsync();
 }
 catch (Exception e)
 {
-    Report("ownError", $"{e.GetType().Name} 0x{e.HResult:X8} {e.Message.Trim()}");
+    Report("ownError", e.ToString());
 }
 finally
 {
-    try { manager.Unregister(); } catch (Exception e) { Report("unregisterError", e.Message.Trim()); }
+    try { manager?.Unregister(); } catch (Exception e) { Report("unregisterError", e.Message.Trim()); }
 }
 
 static class Native

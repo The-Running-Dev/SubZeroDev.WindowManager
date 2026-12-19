@@ -23,6 +23,7 @@ on:
       - 'tools/ShellRoleProbe/**'
       - 'tools/Build-AcceptanceFixtures.ps1'
       - 'tools/SubZeroDev.WindowManager.NotificationProbe/**'
+      - 'tools/NotificationAccess/**'
       - 'tools/tests/Test-AcceptanceScripts.ps1'
       - 'tools/tests/Test-AcceptanceAuto.ps1'
       - '.github/workflows/release.yml'

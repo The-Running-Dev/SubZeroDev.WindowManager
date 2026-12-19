@@ -1,7 +1,8 @@
 # Test identities and consent are set up outside the product, only in the disposable guest.
 function Grant-AcceptanceNotificationAccess {
     param([string]$Directory, [string]$FamilyPrefix)
-    $exe = Join-Path $Directory 'SubZeroDev.WindowManager.NotificationProbe.exe'
+    $name = if ($FamilyPrefix -eq 'SubZeroDev.WindowManager.Notifications') { 'NotificationAccess.exe' } else { 'SubZeroDev.WindowManager.NotificationProbe.exe' }
+    $exe = Join-Path $Directory $name
     $process = Start-Process -FilePath $exe -WorkingDirectory $Directory -ArgumentList '--access-only' -PassThru
     [void]$script:Acc.Fixtures.Add($process)
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -40,16 +41,24 @@ function Invoke-ProbeNotificationSetup {
     Grant-AcceptanceNotificationAccess -Directory $helper -FamilyPrefix 'SubZeroDev.WindowManager.Notifications'
     Grant-AcceptanceNotificationAccess -Directory (Join-Path $fixture 'probe') -FamilyPrefix 'SubZeroDev.WindowManager.NotificationProbe'
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
-    $value = Get-ItemPropertyValue -Path $key -Name ToastEnabled -ErrorAction SilentlyContinue
+    $value = Get-AcceptanceToastEnabled
     if ($null -ne $value -and $value -eq 0) { throw 'Windows notifications are switched off in this fixture.' }
     Add-Observation 'S24.9' 'windows-notifications-switch' Pass 'Windows notification switch is enabled (or uses its enabled default); test trust and access were prepared outside the product.'
+}
+
+function Get-AcceptanceToastEnabled {
+    # Missing values are the enabled default. Get-ItemPropertyValue throws for
+    # a missing property even with SilentlyContinue in Windows PowerShell 5.1.
+    $key = Get-Item -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -ErrorAction SilentlyContinue
+    if ($key) { return $key.GetValue('ToastEnabled', $null) }
+    return $null
 }
 
 function Invoke-ProbeNotificationSwitch {
     # External fixture setup, never product policy: use the real account switch
     # that Windows and RealHistory read, then restore its original absent/value state.
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
-    $original = Get-ItemPropertyValue -Path $key -Name ToastEnabled -ErrorAction SilentlyContinue
+    $original = Get-AcceptanceToastEnabled
     if ($null -ne $original -and $original -eq 0) { throw 'The notification fixture must start with notifications enabled.' }
     try {
         Set-ItemProperty -Path $key -Name ToastEnabled -Value 0 -Type DWord

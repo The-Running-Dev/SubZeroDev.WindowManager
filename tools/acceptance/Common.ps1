@@ -454,15 +454,25 @@ function Start-WindowManager {
 }
 
 function Stop-WindowManager {
-    # Finish stopping Guardian before touching its child. Otherwise Guardian can
-    # restart the dying host after this function has already enumerated processes.
-    foreach ($name in 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host') {
-        foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
-            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            if (-not $process.WaitForExit(15000)) { throw "Process $($process.Id) ($name) did not exit." }
+    # Both processes supervise each other. A host can replace Guardian after
+    # Guardian has exited but before we stop the host. Drain both repeatedly,
+    # then require a quiet interval longer than the one-second relaunch delay.
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    $quiet = [Diagnostics.Stopwatch]::StartNew()
+    while ($deadline.Elapsed.TotalSeconds -lt 30) {
+        $found = $false
+        foreach ($name in 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host') {
+            foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+                $found = $true
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                if (-not $process.WaitForExit(5000)) { throw "Process $($process.Id) ($name) did not exit." }
+            }
         }
-        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { throw "$name restarted during acceptance shutdown." }
+        if ($found) { $quiet.Restart() }
+        elseif ($quiet.Elapsed.TotalSeconds -ge 2) { return }
+        Start-Sleep -Milliseconds 100
     }
+    throw 'Guardian and Host did not remain stopped for two seconds within the 30-second acceptance shutdown deadline.'
 }
 
 # ---------------------------------------------------------------- fixture windows (plain Win32 apps)

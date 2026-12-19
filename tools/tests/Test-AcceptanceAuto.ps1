@@ -79,13 +79,23 @@ Pass 'every command the scripts call is defined in them or installed.'
     Invoke-Expression $stop.Extent.Text
     $script:shutdownEvents = @()
     $script:stopped = @{}
+    $script:respawned = $false
     function Get-Process {
         param([string[]]$Name)
         Assert-Equal $Name.Count 1 'Guardian and host must be stopped separately'
         if ($Name[0] -eq 'SubZeroDev.WindowManager.Host') {
             Assert-True ($script:shutdownEvents -contains 'wait:Guardian') 'Guardian has fully exited before host enumeration'
         }
-        if ($script:stopped.ContainsKey($Name[0])) { return }
+        if ($script:stopped.ContainsKey($Name[0])) {
+            if ($Name[0] -eq 'SubZeroDev.WindowManager' -and $script:stopped.ContainsKey('SubZeroDev.WindowManager.Host') -and -not $script:respawned) {
+                # The host relaunched Guardian while its own shutdown was pending.
+                $script:respawned = $true
+                $replacement = [pscustomobject]@{ Id=43 }
+                $replacement | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $script:shutdownEvents += 'wait:Replacement'; return $true }
+                return $replacement
+            }
+            return
+        }
         $process = [pscustomobject]@{ Id=$(if ($Name[0] -eq 'SubZeroDev.WindowManager') { 41 } else { 42 }); Name=$Name[0] }
         $process | Add-Member ScriptMethod WaitForExit {
             param($Milliseconds)
@@ -97,9 +107,9 @@ Pass 'every command the scripts call is defined in them or installed.'
     }
     function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
     Stop-WindowManager
-    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host' 'shutdown completes parent before child'
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement' 'shutdown drains a Guardian relaunched by the dying host'
 }
-Pass 'actual shutdown entry point waits for Guardian before stopping its child.'
+Pass 'actual shutdown entry point waits for both peers and drains a late Guardian relaunch.'
 
 # Exercise the actual fixture setup and rollback on isolated files. No native
 # input or host is involved, and an existing layout must survive byte for byte.
@@ -494,6 +504,7 @@ Pass 'Taskbar entry point selects the native GUI window and records badges befor
     $script:JumpLaunch = $false
     function Start-Process {
         param($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle)
+        Assert-True ($WindowStyle -ne 'Hidden') 'native jump-list window must be visible'
         Assert-True ($ArgumentList -match '^--jump-list "([^"]+)" "([^"]+)" "SubZeroDev.Acceptance.JumpList\.[a-f0-9]+"$') 'unique jump-list fixture arguments'
         $script:JumpReceipt = $Matches[2]
         $p = [pscustomobject]@{ Id = 7; HasExited = $true }
@@ -871,7 +882,17 @@ Pass 'Window-lifetime entry point checks native reuse and worker continuity and 
 # Exercise the real switch-probe entry point with only OS/input boundaries mocked.
 & {
     . (Join-Path $modules 'Notifications.ps1')
-    function Get-ItemPropertyValue { param($Path,$Name,$ErrorAction) return $script:SwitchValue }
+    function Get-ItemPropertyValue {
+        param($Path,$Name,$ErrorAction)
+        if ($null -eq $script:SwitchValue) { throw 'Property ToastEnabled does not exist at path.' }
+        return $script:SwitchValue
+    }
+    function Get-Item {
+        param($LiteralPath,$ErrorAction)
+        $key = [pscustomobject]@{}
+        $key | Add-Member ScriptMethod GetValue { param($Name,$Default) return $script:SwitchValue }
+        return $key
+    }
     function Set-ItemProperty { param($Path,$Name,$Value,$Type) $script:SwitchValue=$Value }
     function Remove-ItemProperty { param($Path,$Name,$ErrorAction) $script:SwitchValue=$null }
     function Restart-AcceptanceShell { $script:SwitchRestarts++ }
