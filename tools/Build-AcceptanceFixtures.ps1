@@ -13,6 +13,8 @@ dotnet publish (Join-Path $PSScriptRoot 'SubZeroDev.WindowManager.NotificationPr
 if ($LASTEXITCODE -ne 0) { throw 'Notification access helper publish failed.' }
 dotnet publish (Join-Path $PSScriptRoot 'WindowLifetimeProbe') -c Release --self-contained true -o (Join-Path $probe 'window-lifetimes')
 if ($LASTEXITCODE -ne 0) { throw 'Window lifetime fixture publish failed.' }
+dotnet publish (Join-Path $PSScriptRoot 'ShellRoleProbe') -c Release --self-contained true -o (Join-Path $probe 'shell-role')
+if ($LASTEXITCODE -ne 0) { throw 'Shell-role fixture publish failed.' }
 $sdk = @(Get-ChildItem "$env:USERPROFILE\.nuget\packages\microsoft.windows.sdk.buildtools" -Recurse -Filter makeappx.exe | Where-Object FullName -match '\\x64\\' | Sort-Object FullName -Descending)[0].Directory.FullName
 if (-not $sdk) { throw 'Windows SDK packaging tools were not restored.' }
 $temporary = Join-Path $output 'packaging'

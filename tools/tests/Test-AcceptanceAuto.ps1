@@ -905,3 +905,43 @@ Pass 'Window-lifetime entry point checks native reuse and worker continuity and 
     }
 }
 Pass 'Notification switch entry point checks production UI and restores explicit and default settings after success or failure.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-shell-role-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install=$scratch; Results=$scratch }
+    function Test-Path { param($LiteralPath) $true }
+    function Start-FixtureWindow { [pscustomobject]@{ Handle=123; ProcessId=88 } }
+    function Stop-WindowManager { }
+    function Get-Process { param($Name,$ErrorAction) }
+    function Stop-Fixtures { $script:CloakCleaned++ }
+    function Restart-AcceptanceShell { $script:CloakRestarted++ }
+    function Add-Observation { param($Gate,$Check,$Status,$Detail,$Evidence) $script:CloakStatus=$Status }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,$WindowStyle,[switch]$PassThru)
+        Assert-True ($ArgumentList -like '123 88 *') 'real target identity is passed to the native fixture'
+        $result = @{ passed=$true; restored=$true; supported=$true; shellPid=77; targetPid=88; expectedPid=88; before=0; during=1; after=0; setResult=0; restoreResult=0 }
+        switch ($script:CloakCase) {
+            denied { $result.supported=$false; $result.setResult=-2147024891; $result.during=-1 }
+            identity { $result.targetPid=99 }
+            restore { $result.after=1 }
+            unreadable { $result.restored=$false }
+            hresult { $result.supported=$false; $result.setResult=-2147024809 }
+        }
+        [IO.File]::WriteAllText((Join-Path $scratch 'shell-role-cloaking.json'), ($result | ConvertTo-Json))
+        $process=[pscustomobject]@{ Id=77; HasExited=$true; ExitCode=0 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Timeout) $true }
+        $process
+    }
+    try {
+        foreach ($case in 'supported','denied','identity','restore','unreadable','hresult') {
+            $script:CloakCase=$case; $script:CloakCleaned=0; $script:CloakRestarted=0
+            Invoke-ProbeShellRoleCloaking
+            Assert-Equal $script:CloakStatus $(if ($case -in 'supported','denied') { 'Pass' } else { 'Fail' }) "native shell-role $case verdict"
+            Assert-Equal $script:CloakCleaned 1 'fixture cleanup always runs'
+            Assert-Equal $script:CloakRestarted 1 'normal shell always returns'
+        }
+    } finally { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Shell-role entry point requires matching native identities, a supported transition or access denial, and verified restoration.'

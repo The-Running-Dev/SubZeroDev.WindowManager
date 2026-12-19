@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/SubZeroDev.WindowManager.Host.Platform/SubZeroDev.WindowManager.Host.Platform.csproj" />
+  </ItemGroup>
+</Project>

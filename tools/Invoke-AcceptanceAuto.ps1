@@ -211,6 +211,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S31' { Invoke-ProbeAltTab }
             Invoke-Probe 'S31' { Invoke-ProbeSwitcherFallback }
             Invoke-Probe 'S26.9' { Invoke-ProbeOtherDesktop }
+            Invoke-Probe 'S26.9' { Invoke-ProbeShellRoleCloaking }
             Invoke-Probe 'S29.4' { Invoke-ProbeJumpListEvidence }
             Invoke-Probe 'S24.9' { Invoke-ProbeNotificationSwitch }
             Invoke-Probe 'S24.1' { Invoke-ProbeNativeNotifications }

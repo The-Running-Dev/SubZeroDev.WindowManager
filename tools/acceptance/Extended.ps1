@@ -172,6 +172,36 @@ function Invoke-ProbeOtherDesktop {
     }
 }
 
+function Invoke-ProbeShellRoleCloaking {
+    $exe = Join-Path $script:Acc.Install 'notification-fixture\probe\shell-role\ShellRoleProbe.exe'
+    $output = Join-Path $script:Acc.Results 'shell-role-cloaking.json'
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'The native shell-role fixture is missing.' }
+    Remove-Item -LiteralPath $output -Force -ErrorAction SilentlyContinue
+    $process = $null
+    try {
+        $target = Start-FixtureWindow 'WM-ACC-CLOAK'
+        Stop-WindowManager
+        if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Shell-role qualification requires Explorer to be absent.' }
+        $arguments = "$($target.Handle) $($target.ProcessId) `"$output`""
+        $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        if (-not $process.WaitForExit(20000)) { throw 'The native shell-role fixture timed out.' }
+        if (-not (Test-Path -LiteralPath $output)) { throw 'The native shell-role fixture produced no result.' }
+        $result = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+        $identity = $result.shellPid -eq $process.Id -and $result.targetPid -eq $target.ProcessId -and $result.expectedPid -eq $target.ProcessId -and $process.Id -ne $target.ProcessId
+        $restored = $result.restored -eq $true -and $result.before -eq 0 -and $result.after -eq 0
+        $supported = $result.supported -eq $true -and $result.setResult -eq 0 -and $result.during -ne 0 -and $result.restoreResult -eq 0
+        $denied = $result.supported -eq $false -and $result.setResult -eq -2147024891
+        $ok = $process.ExitCode -eq 0 -and $result.passed -eq $true -and $identity -and $restored -and ($supported -or $denied)
+        Add-Observation 'S26.9' 'native-shell-role-cloaking' $(if ($ok) { 'Pass' } else { 'Fail' }) "Production shell-role implementation held by PID=$($result.shellPid); external target PID=$($result.targetPid); supported=$supported; HRESULT=$($result.setResult); before/during/after=$($result.before)/$($result.during)/$($result.after). Access denied records an unsupported capability; other-desktop live pixels remain disabled." @($output)
+    } finally {
+        try {
+            if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        } finally {
+            try { Stop-Fixtures } finally { Restart-AcceptanceShell }
+        }
+    }
+}
+
 function Test-AcceptanceColdBoot {
     $current = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')
     $baseline = Join-Path $script:Acc.Results 'boot-before-replacement.txt'
