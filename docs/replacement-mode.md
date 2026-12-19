@@ -121,13 +121,13 @@ These come from Explorer or processes it hosts, so in replacement mode they work
 | Notification centre and calendar flyout | Centre implemented; calendar flyout is outside scope | Bell / Win+N; S24 native gates remain open |
 | Quick Settings (Win+A) | Replaced by the shell's own panel: Wi-Fi, Bluetooth, airplane mode, brightness and do-not-disturb; Wi-Fi network choice and volume are not in it | The network and volume items; Settings for the rest |
 | Task View and virtual desktops (Win+Tab, Win+Ctrl+arrows) | Shell-owned desktops and overview implemented; native popup thumbnail checks remain open | Desktops item / Win+Tab; hidden desktops use cards |
-| Alt+Tab | Themed switcher implemented; real chord masking, focus and thumbnails need acceptance | Classic switcher when the plugin is unavailable |
-| Win+X menu | Implemented; repeated native mouse selection needs acceptance | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu. Run, Search and Desktop use the launcher and show-desktop, since Windows' own shortcuts for them need Explorer |
+| Alt+Tab | Native VM checks passed for chord masking, focus, repeated selection/cancellation and two live thumbnails; intended GPU/driver coverage remains | Classic switcher when the plugin is unavailable |
+| Win+X menu | Twenty real pointer selections passed in the native VM | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu. Run, Search and Desktop use the launcher and show-desktop, since Windows' own shortcuts for them need Explorer |
 | Snap layouts flyout | Degrades: Win+arrow snapping stays, the layouts flyout may not appear | — |
 
 ## Ways back to Explorer, checked on a real sign-in
 
-Each is exercised with the app registered (S23.3). The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) records the current corrective run; same-session recovery evidence does not establish a fresh-sign-in pass. Until qualified native evidence is recorded, each fresh-sign-in row below remains *pending*.
+Each is exercised with the app registered (S23.3). The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) distinguishes actual fresh-sign-in evidence from same-session recovery. The corrected r24 run qualified the Settings, restore-command and failure-fallback routes below; its later Shift-stage failure does not invalidate those earlier observations or qualify Shift.
 
 Use the [bounded sign-in drill](../tools/SignInDrill/README.md) for issue #28.
 It saves an independent rollback baseline, captures real desktop/tray owners,
@@ -139,10 +139,10 @@ only the harness; none of the real sign-in rows below has been exercised by it.
 | Way back | Result |
 | --- | --- |
 | `--shell off`, then sign out and in | *pending* |
-| **Use as my shell** switch in Settings | *pending* |
-| `host.shell.restoreExplorer` | *pending* |
+| **Use as my shell** switch in Settings | Passed in the VM: replacement sign-in, switch off, then a new Explorer sign-in with registration removed |
+| `host.shell.restoreExplorer` | Passed in the VM after a new replacement sign-in: Explorer takes ownership and the original registration is preserved |
 | Shift held at sign-in | *pending* |
-| Automatic fallback after a host that cannot start (a broken install) | *pending* |
+| Automatic fallback after a host that cannot start (a broken install) | Passed in the VM after fresh sign-ins: exhausted restart budget and missing installed host both restore Explorer |
 
 ## Guardian exit codes
 
@@ -164,6 +164,6 @@ only the harness; none of the real sign-in rows below has been exercised by it.
 - Your real wallpaper and Desktop folders are checked by hand; the tests use files of their own. Desktop icons stack in one column, with no wrapping grid, and cannot be dragged.
 - The quick-settings panel's real radios, DDC/CI brightness on Ben's monitors and the built-in panel's brightness are checked by hand (S27.4); the tests use fake devices and never change the machine's radios or brightness. Until Ben has run those checks, whether Windows lets an unpackaged process switch a radio is not known; a refusal shows as a disabled tile with its reason. A monitor that does not answer DDC/CI has no brightness tile.
 - A window that changes its icon can be marked for attention as if it flashed, until you activate it.
-- The week of daily use, the ways back on a real sign-in and a cold restart without `explorer.exe` are recorded by hand in the tables above.
+- The week of daily use remains a check on the intended machine. Automated fresh-sign-in evidence is recorded in the table above and the unattended VM ledger.
 
-- Native taskbar progress/overlay badges are unsupported until the S29.3 transport and decoder gates pass. The injected tests and PR #45 diagnostic do not establish working native badges. See [the experiment](taskbar-backchannel-experiment.md).
+- Native taskbar progress/overlay transport passed in the acceptance VM: twelve real `ITaskbarList3` calls, decoded progress and overlay updates, UI observations and no reported transport failures. This qualifies the tested Windows build; the intended machine still needs coverage. See [the native ledger](acceptance/NATIVE-VM-2026-12-20.md) and [the experiment](taskbar-backchannel-experiment.md).

@@ -65,7 +65,19 @@ try {
 }
 '@
         [IO.File]::WriteAllText($guest,$source)
-        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$guest+'" -Probe "'+$probe+'" -Result "'+$result+'"')
+        $launcher = Join-Path $folder 'launch.ps1'
+        [IO.File]::WriteAllText($launcher,@'
+param([string]$Script,[string]$Probe,[string]$Result)
+try { & $Script -Probe $Probe -Result $Result }
+catch {
+    [pscustomobject]@{
+        utc=[DateTime]::UtcNow.ToString('o'); error=$_.ToString(); stack=$_.ScriptStackTrace
+        processes=@(Get-Process explorer,SubZeroDev.WindowManager,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId)
+    } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Result -Encoding UTF8
+    exit 1
+}
+'@)
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$launcher+'" -Script "'+$guest+'" -Probe "'+$probe+'" -Result "'+$result+'"')
         $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
         $started = Get-Date
         try {
