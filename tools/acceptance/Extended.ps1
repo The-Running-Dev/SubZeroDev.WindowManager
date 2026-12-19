@@ -209,3 +209,31 @@ function Test-AcceptanceColdBoot {
     $previous = [IO.File]::ReadAllText($baseline)
     Add-Observation 'WaysBack' 'cold-boot-replacement-shell' $(if ($previous -ne $current -and -not (Get-Process explorer -ErrorAction SilentlyContinue) -and (Get-HostProcessIds).Count) { 'Pass' } else { 'Fail' }) "Native runner reboot: before=$previous; now=$current. The replacement shell must be running without Explorer after this actual reboot."
 }
+
+function Invoke-ProbeFolderWindow {
+    $hosts = @(Get-HostProcessIds)
+    $explorers = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $windows = @(Get-TopWindows -ClassName 'CabinetWClass' | ForEach-Object { $_.Handle })
+    if ($hosts.Count -ne 1 -or [WmAcc]::ShellProcess() -ne $hosts[0] -or $explorers.Count) {
+        throw 'Folder qualification requires one replacement shell and no Explorer process.'
+    }
+    try {
+        Send-Chord @('WIN') 'E'
+        $folder = Wait-Until -TimeoutMs 30000 -Condition {
+            Get-TopWindows -ClassName 'CabinetWClass' | Where-Object { $windows -notcontains $_.Handle } | Select-Object -First 1
+        }
+        if (-not $folder) { throw 'Real Win+E did not open a File Explorer folder window.' }
+        $process = Get-Process -Id $folder.ProcessId -ErrorAction SilentlyContinue
+        $sameHost = @(Get-HostProcessIds)
+        $ok = $process -and $process.ProcessName -eq 'explorer' -and $sameHost.Count -eq 1 -and
+            $sameHost[0] -eq $hosts[0] -and [WmAcc]::ShellProcess() -eq $hosts[0]
+        Add-Observation 'S18.7' 'folder-without-second-shell' $(if ($ok) { 'Pass' } else { 'Fail' }) "Real Win+E opened CabinetWClass HWND=$($folder.Handle), PID=$($folder.ProcessId); original replacement shell PID=$($hosts[0]) still owns the desktop=$([bool]$ok)." @((Save-Screen 'folder-without-second-shell'), (Save-UiaDump $folder.Handle 'folder-without-second-shell'))
+        if (-not $ok) { throw 'Opening the real Explorer folder changed shell ownership or the replacement host.' }
+    } finally {
+        # This probe starts with no Explorer process. Close its folder windows,
+        # then drain only processes it introduced before later shell restarts.
+        foreach ($window in @(Get-TopWindows -ClassName 'CabinetWClass' | Where-Object { $windows -notcontains $_.Handle })) { [WmAcc]::Close($window.Handle) }
+        $null = Wait-Until -TimeoutMs 3000 -Condition { -not @(Get-TopWindows -ClassName 'CabinetWClass' | Where-Object { $windows -notcontains $_.Handle }).Count }
+        foreach ($process in @(Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $explorers -notcontains $_.Id })) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    }
+}

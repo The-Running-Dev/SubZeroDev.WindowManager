@@ -64,5 +64,5 @@ finally {
     }
 }
 
-. (Join-Path $PSScriptRoot 'summary.ps1')
+. (Join-Path $install 'scenario-suite/summary.ps1')
 Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $id

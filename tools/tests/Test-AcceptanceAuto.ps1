@@ -447,7 +447,7 @@ Pass 'Coexistence entry point captures appearance after its stability wait.'
         )
     }
     Assert-Equal (@(Get-TaskbarProbeBadgeText 5) -join ',') '17%' 'another button percentage does not count'
-    Add-Type -TypeDefinition 'public static class WmAcc { public static long Closed, Posted; public static void Close(long handle) { Closed = handle; } public static void PostKey(long handle, int key) { Posted = handle; } }'
+    Add-Type -TypeDefinition 'public static class WmAcc { public static long Closed, Posted; public static uint ShellOwner; public static uint ShellProcess() { return ShellOwner; } public static void Close(long handle) { Closed = handle; } public static void PostKey(long handle, int key) { Posted = handle; } }'
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-probe-' + [guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($scratch) | Out-Null
     $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'mock'; }
@@ -976,4 +976,40 @@ Pass 'Notification switch entry point checks production UI and restores explicit
     } finally { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
 Pass 'Shell-role entry point requires matching native identities, a supported transition or access denial, and verified restoration.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    function Get-HostProcessIds { 77 }
+    function Get-Process {
+        param($Name,$Id,$ErrorAction)
+        if ($script:FolderStarted) { [pscustomobject]@{ Id=88; ProcessName='explorer' } }
+    }
+    function Get-TopWindows {
+        param($ClassName)
+        if ($script:FolderStarted) { [pscustomobject]@{ Handle=99; ProcessId=88 } }
+    }
+    function Send-Chord {
+        param($Modifiers,$Key)
+        Assert-Equal ($Modifiers -join ',') WIN 'real Windows modifier'
+        Assert-Equal $Key E 'real Explorer shortcut'
+        $script:FolderStarted=$true
+        if ($script:FolderCase -eq 'takeover') { [WmAcc]::ShellOwner=88 }
+    }
+    function Wait-Until { param($TimeoutMs,$Condition) & $Condition }
+    function Stop-Process { param($Id,[switch]$Force,$ErrorAction) $script:FolderStopped=$Id }
+    function Save-Screen { param($Name) "$Name.png" }
+    function Save-UiaDump { param($Handle,$Name) "$Name.json" }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:FolderVerdict=$Verdict }
+    foreach ($case in 'normal','takeover') {
+        $script:FolderCase=$case; $script:FolderStarted=$false; $script:FolderStopped=0; $script:FolderVerdict=''
+        [WmAcc]::ShellOwner=77; [WmAcc]::Closed=0
+        $failure=$null
+        try { Invoke-ProbeFolderWindow } catch { $failure=$_.Exception.Message }
+        Assert-Equal $script:FolderVerdict $(if ($case -eq 'normal') { 'Pass' } else { 'Fail' }) "folder $case verdict"
+        Assert-Equal ([WmAcc]::Closed) 99 'only introduced folder closes'
+        Assert-Equal $script:FolderStopped 88 'only introduced Explorer process stops'
+        Assert-Equal ([bool]$failure) ($case -eq 'takeover') 'a second shell cannot pass'
+    }
+}
+Pass 'Folder entry point requires actual Explorer identity and unchanged shell ownership, with cleanup after success or failure.'
 . (Join-Path $PSScriptRoot 'Test-FreshSignIn.ps1')

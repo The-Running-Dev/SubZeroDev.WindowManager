@@ -51,7 +51,12 @@ foreach ($package in $scenario.Packages.PSObject.Properties) {
     [IO.Directory]::CreateDirectory($folder) | Out-Null
     Copy-Item -LiteralPath (Join-Path $stage $package.Value) -Destination $folder
 }
-$hook = Join-Path $stage 'tools/automation/windowmanager.ps1'
+# The runner copies a hook alone into input/guest and renames it per step.
+# No sibling from the source checkout is implicitly available there.
+$guestHooks = Join-Path $temp 'input/guest'
+[IO.Directory]::CreateDirectory($guestHooks) | Out-Null
+$hook = Join-Path $guestHooks 'coexistence.hook.ps1'
+Copy-Item -LiteralPath (Join-Path $stage 'tools/automation/windowmanager.ps1') -Destination $hook
 function Start-Process {
     param($FilePath, [switch]$NoNewWindow, [switch]$PassThru, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError)
     $global:wmAutomationTest.Invocations.Add($ArgumentList)
@@ -95,7 +100,7 @@ try {
     Run-Hook 'replacement' | Out-Null
     $summary = Run-Hook 'restored'
     if ($summary.AcceptanceStatus -ne 'Failed') { throw 'Probe failures must remain recorded before fresh sign-ins.' }
-    . (Join-Path $stage 'tools/automation/summary.ps1')
+    . (Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance/scenario-suite/summary.ps1')
     Expect-Failure { Write-AcceptanceSummary -Results $guestResults -OutputPath $temp -Step 'signin-final' -RequireSuccess } '1 checks failed'
     $global:wmAutomationTest.Mode = 'Empty'
     Expect-Failure { Run-Hook 'coexistence' } 'empty or malformed'

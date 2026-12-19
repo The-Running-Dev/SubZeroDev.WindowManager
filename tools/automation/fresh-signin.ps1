@@ -25,7 +25,7 @@ try {
     }
     $script:Acc.Records | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Context.OutputPath 'fresh-signin-observations.json') -Encoding UTF8
 }
-. (Join-Path $PSScriptRoot 'summary.ps1')
+. (Join-Path $install 'scenario-suite/summary.ps1')
 # Final adjudication happens after every independent VM stage has run. Earlier
 # failures remain Fail in the observations and still fail the workflow.
 Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $Context.Step.Id -RequireSuccess:($Context.Step.Id -eq 'signin-final')

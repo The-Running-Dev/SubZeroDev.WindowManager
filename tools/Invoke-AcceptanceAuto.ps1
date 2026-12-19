@@ -222,6 +222,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S25.9' { Invoke-ProbeWindowLifetimes }
             Invoke-Probe 'S14.4' { Invoke-ProbeSampleShots }
             Invoke-Probe 'S24.8' { Invoke-ProbeIdleCpu }
+            Invoke-Probe 'S18.7' { Invoke-ProbeFolderWindow }
             Invoke-Probe 'WaysBack' { Invoke-ProbeRecovery }
         }
     }
