@@ -1,5 +1,13 @@
 # VM visual review and physical-device coverage
 
+## r24 follow-up
+
+[Native r24 run 50541214509](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50541214509) stopped after coexistence because the shared runner relocates each hook without its sibling `summary.ps1`. The missing helper was a harness failure; the raw coexistence CSV contains 19 Pass, 4 Inconclusive, 5 Skipped and no Fail. It does not contain replacement or fresh-sign-in evidence. The helper is now staged inside the installed scenario suite, and the relocated entry point is exercised in PowerShell 5.1 and 7.
+
+Direct inspection of the three coexistence appearance images in artifact `vm-evidence-50541214509-1-SzaVerify01` confirmed the loaded default panel, rounded glass pill and square beveled retro panel. Their filenames are `coexistence-coexistence-20261219-213826-337.png`, `coexistence-preset-glass-20261219-213905-477.png` and `coexistence-preset-retro-20261219-213909-226.png`.
+
+The fourth image, `coexistence-explorer-restart-20261219-213921-546.png`, exposed a separate product failure: Explorer's taskbar returned, but the live host panel was absent. An initially refused appbar registration had left the panel in overlay mode; the `TaskbarCreated` handler skipped panels without an existing reservation. The r25 product retries registration for every reserve panel, including this state, and the native Explorer-restart probe now checks panel visibility and overlap. Its native qualification is pending. No replacement images were produced by this failed run, so it cannot establish a five-picture pass.
+
 ## r23 follow-up
 
 [Native r23 run 50534449217](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50534449217) completed with five failed replacement-mode observations. Disabled contributions prevented the initial-view readiness receipt, the lifetime observer was not explicitly enabled, and a notification broker error obscured the account switch's off state. The independent notification producer also read history before sending; it never reached its marker within the fixture deadline. These remain software failures pending the corrected candidate's native run. Earlier aggregate failure prevented the fresh-sign-in stages; final adjudication now occurs after those independent stages.

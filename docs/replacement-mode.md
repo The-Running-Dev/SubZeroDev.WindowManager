@@ -91,6 +91,8 @@ Flashing windows mark their running-windows button for attention until you activ
 
 ## Qualified for daily use
 
+Native VM qualification and the intended-machine week are separate. See the [current unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) for native evidence and remaining software failures; the original test references below are not an up-to-date native-results table. The unattended harness now covers fresh-sign-in recovery, Win+E, keyboard paths, lock and session-ending actions. Pending execution is not a pass.
+
 Each criterion the brief sets for replacement mode, with what the automated tests show and the result of a week of daily use on Ben's machine (Windows 11 Enterprise 26200). The week's column is filled in by hand; until then it says *pending*.
 
 | Criterion | Automated evidence | Week of daily use |
@@ -125,7 +127,7 @@ These come from Explorer or processes it hosts, so in replacement mode they work
 
 ## Ways back to Explorer, checked on a real sign-in
 
-Each is exercised once with the app registered (S23.3). Until then each says *pending*.
+Each is exercised with the app registered (S23.3). The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) records the current corrective run; same-session recovery evidence does not establish a fresh-sign-in pass. Until qualified native evidence is recorded, each fresh-sign-in row below remains *pending*.
 
 Use the [bounded sign-in drill](../tools/SignInDrill/README.md) for issue #28.
 It saves an independent rollback baseline, captures real desktop/tray owners,
