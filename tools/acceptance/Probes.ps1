@@ -419,6 +419,14 @@ function Invoke-ProbeExplorerRestart {
     Add-Observation $gate 'host-survives-explorer-restart' $(if (($hostBefore -join ',') -eq ($hostAfter -join ',')) { 'Pass' } else { 'Fail' }) ('host pids before ' + ($hostBefore -join ',') + ', after ' + ($hostAfter -join ','))
     $tray = @(Get-TopWindows -ClassName 'Shell_TrayWnd')
     Add-Observation $gate 'explorer-taskbar-back' $(if ($tray.Count) { 'Pass' } else { 'Inconclusive' }) ("Shell_TrayWnd windows: $($tray.Count)") @((Save-Screen 'explorer-restart'))
+    $panels = @(Get-TopWindows -ProcessId $hostAfter -TitleLike 'SubZeroDev.WindowManager panel')
+    $covered = @($panels | Where-Object {
+        $panel = $_
+        @($tray | Where-Object { $panel.Left -lt $_.Right -and $panel.Right -gt $_.Left -and
+            $panel.Top -lt $_.Bottom -and $panel.Bottom -gt $_.Top }).Count -gt 0
+    })
+    Add-Observation $gate 'panel-space-after-explorer-restart' $(if ($panels.Count -and -not $covered.Count) { 'Pass' } else { 'Fail' }) `
+        ("Visible panels: $($panels.Count); panels overlapping Explorer's taskbar: $($covered.Count).")
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-after-explorer-restart' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
 }

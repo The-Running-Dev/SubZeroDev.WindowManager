@@ -812,15 +812,28 @@ public sealed class SurfaceManager : ISurfaceManager
         await _applyGate.WaitAsync();
         try
         {
-            foreach (var window in _panels.Where(window => window.AppBarRect is not null).ToList())
+            foreach (var window in _panels.Where(window => window.Definition.Behaviour == PanelBehaviour.Reserve
+                && window.Definition.Placement.Float is null).ToList())
             {
-                var granted = await _appBars.RenewAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
-                    CancellationToken.None);
+                // A panel created while Explorer was exiting may never have registered.
+                // It needs the journalled first registration, rather than a renewal.
+                var wasOverlay = window.AppBarRect is null;
+                var granted = wasOverlay
+                    ? await _appBars.RegisterAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
+                        CancellationToken.None)
+                    : await _appBars.RenewAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
+                        CancellationToken.None);
                 if (granted.Ok)
                 {
                     window.AppBarRect = granted.Value;
+                    window.ReserveError = null;
+                    window.Panel.Behaviour = "reserve";
                     window.Home = granted.Value;
                     window.MoveTo(granted.Value);
+                    if (wasOverlay)
+                    {
+                        _log.Write(LogLevel.Info, "surfaces", $"Panel {window.Definition.Id} reserved space after the shell restarted.");
+                    }
                 }
                 else
                 {
