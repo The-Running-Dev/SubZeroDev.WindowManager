@@ -209,6 +209,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S31' { Invoke-ProbeAltTab }
             Invoke-Probe 'S31' { Invoke-ProbeSwitcherFallback }
             Invoke-Probe 'S26.9' { Invoke-ProbeOtherDesktop }
+            Invoke-Probe 'S29.4' { Invoke-ProbeJumpListEvidence }
             Invoke-Probe 'S24.1' { Invoke-ProbeNativeNotifications }
             $tracePath = if ($script:CurrentTaskbarTrace) { $script:CurrentTaskbarTrace } else { [string]$State.taskbarTrace }
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }

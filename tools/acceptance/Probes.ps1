@@ -708,9 +708,59 @@ function Invoke-ProbeSampleShots {
 
 function Invoke-ProbeJumpListEvidence {
     $gate = 'S29.4'
-    $directory = Join-Path $env:APPDATA 'Microsoft\Windows\Recent\AutomaticDestinations'
-    $count = if (Test-Path -LiteralPath $directory) { @(Get-ChildItem -LiteralPath $directory -File).Count } else { 0 }
-    Add-Observation $gate 'jump-list-sources-present' Skipped "the guest has $count automatic-destination files; resolving them is only observable in the host's own unit tests, so a person checks real jump lists on the taskbar"
+    if ($script:Acc.Stage -ne 'replacement-run') {
+        Add-Observation $gate 'native-jump-list' Skipped 'The native jump-list launch is checked under the replacement taskbar.'
+        return
+    }
+    $exe = Join-Path $script:Acc.Install 'TaskbarProbe.exe'
+    $id = [guid]::NewGuid().ToString('N')
+    $log = Join-Path $script:Acc.Results ('jump-list-' + $id + '.log')
+    $receipt = Join-Path $script:Acc.Results ('jump-launch-' + $id + '.txt')
+    $process = $null
+    try {
+        Close-OpenPopups
+        $process = Start-Process -FilePath $exe -ArgumentList ('--jump-list "{0}" "{1}" "SubZeroDev.Acceptance.JumpList.{2}"' -f $log, $receipt, $id) -PassThru -WindowStyle Hidden
+        [void]$script:Acc.Fixtures.Add($process)
+        $window = Wait-Until -TimeoutMs 15000 -Condition {
+            Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.JumpListProbe' | Select-Object -First 1
+        }
+        $committed = @((Read-SharedLines $log) | Where-Object { $_ -match 'native-jump-list commit=0x0 window-identity=0x00000000' }).Count -gt 0
+        if (-not $window -or -not $committed) { throw ('Windows did not commit the native jump list and window AppID: ' + ((Read-SharedLines $log) -join '; ')) }
+        $button = Wait-Until -TimeoutMs 10000 -Condition {
+            foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
+                $item = Find-UiaItem -Handle $panel.Handle -NameLike '*WM-ACC-JUMPLIST*'
+                if ($item) { return $item }
+            }
+        }
+        if (-not $button) { throw 'The real jump-list fixture did not appear on the replacement taskbar.' }
+        foreach ($target in @(
+            @{ Name = 'WM-ACC jump-list launch'; Receipt = $receipt; Kind = 'task' },
+            @{ Name = 'WM-ACC custom destination'; Receipt = ($receipt + '.category'); Kind = 'custom-category' }
+        )) {
+            Close-OpenPopups
+            $point = Get-Center $button
+            Click-At -X $point.X -Y $point.Y -Right
+            $popup = Wait-PopupOpen -TimeoutMs 5000
+            if (-not $popup) { throw 'The real right click did not open a taskbar jump list.' }
+            $entry = Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $target.Name }
+            $dump = Save-UiaDump $popup.Handle ('native-jump-list-' + $target.Kind)
+            $shot = Save-Screen ('native-jump-list-' + $target.Kind)
+            if (-not $entry) { throw ('The taskbar popup omitted the entry committed by Windows: ' + $target.Name) }
+            $point = Get-Center $entry
+            Click-At -X $point.X -Y $point.Y
+            $launched = [bool](Wait-Until -TimeoutMs 10000 -Condition {
+                (Test-Path -LiteralPath $target.Receipt) -and ([IO.File]::ReadAllText($target.Receipt).Trim() -eq 'native jump-list entry launched')
+            })
+            $withoutExplorer = -not (Get-Process explorer -ErrorAction SilentlyContinue)
+            Add-Observation $gate ('native-jump-list-' + $target.Kind + '-click-launches') $(if ($launched -and $withoutExplorer) { 'Pass' } else { 'Fail' }) "Windows committed an explicit-AppID $($target.Kind) with its public destination-list API. A real right click exposed that entry; clicking it produced a distinct fresh launch receipt=$launched; Explorer absent=$withoutExplorer. This qualifies the documented readable subset, not editing or every implicit AppID." @($log, $dump, $shot, $target.Receipt)
+        }
+    } finally {
+        Close-OpenPopups
+        if ($process -and -not $process.HasExited) {
+            foreach ($w in @(Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.JumpListProbe')) { [WmAcc]::Close($w.Handle) }
+            if (-not $process.WaitForExit(5000)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
 }
 
 function Add-NotScriptedRows {

@@ -480,6 +480,56 @@ Pass 'Coexistence entry point captures appearance after its stability wait.'
 }
 Pass 'Taskbar entry point selects the native GUI window and records badges before closing.'
 
+# Run the jump-list entry point against mocked OS boundaries. A committed list
+# without a fresh receipt must fail; neither an existing file nor UI text suffices.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-jumplist-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'replacement-run'; Fixtures = (New-Object Collections.ArrayList) }
+    $script:JumpLaunch = $false
+    function Start-Process {
+        param($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle)
+        Assert-True ($ArgumentList -match '^--jump-list "([^"]+)" "([^"]+)" "SubZeroDev.Acceptance.JumpList\.[a-f0-9]+"$') 'unique jump-list fixture arguments'
+        $script:JumpReceipt = $Matches[2]
+        $p = [pscustomobject]@{ Id = 7; HasExited = $true }
+        return $p
+    }
+    function Get-TopWindows { param($ProcessId, $ClassName)
+        Assert-Equal $ClassName 'SubZeroDev.JumpListProbe' 'select the native jump-list window'
+        [pscustomobject]@{ Handle = 42 }
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition) & $Condition }
+    function Read-SharedLines { param($Path) 'native-jump-list commit=0x0 window-identity=0x00000000 pid=7' }
+    function Get-HostWindows { [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel' } }
+    function Find-UiaItem { param($Handle, $NameLike)
+        $script:JumpName = $NameLike
+        [pscustomobject]@{ Name = $NameLike }
+    }
+    function Get-Center { param($Item) [pscustomobject]@{ X = 100; Y = 200 } }
+    function Click-At { param($X, $Y, [switch]$Right)
+        if (-not $Right -and $script:JumpLaunch) {
+            $targetReceipt = if ($script:JumpName -eq 'WM-ACC custom destination') { $script:JumpReceipt + '.category' } else { $script:JumpReceipt }
+            [IO.File]::WriteAllText($targetReceipt, 'native jump-list entry launched')
+        }
+    }
+    function Close-OpenPopups { }
+    function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{ Handle = 9 } }
+    function Save-Screen { 'jump.png' }
+    function Save-UiaDump { 'jump.json' }
+    function Get-Process { param($Name, $ErrorAction) }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+        Assert-Equal $Verdict $(if ($script:JumpLaunch) { 'Pass' } else { 'Fail' }) 'fresh launch receipt required'
+        Assert-Equal @($Evidence).Count 4 'native log, UIA, screenshot and receipt retained'
+    }
+    try {
+        Invoke-ProbeJumpListEvidence
+        $script:JumpLaunch = $true
+        Invoke-ProbeJumpListEvidence
+    } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Jump-list entry point requires a fresh native launch receipt after the real menu click.'
+
 # Exercise hover timing and repaint decisions through the actual probe, with no
 # windows or input on the development desktop. The first frame is deliberately blank.
 & {

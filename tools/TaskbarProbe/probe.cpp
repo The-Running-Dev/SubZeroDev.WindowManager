@@ -3,6 +3,7 @@
 #include <shobjidl.h>
 #include <cstdio>
 #include <string>
+#include "jumplist.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -141,6 +142,8 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPA
 
 int wmain(int argc, wchar_t** argv)
 {
+    if (argc == 5 && wcscmp(argv[1], L"--jump-list") == 0) { return JumpListFixture(argv[2], argv[3], argv[4]); }
+    if (argc == 3 && wcscmp(argv[1], L"--jump-activated") == 0) { return JumpActivated(argv[2]); }
     if (argc != 2)
     {
         std::fputs("Usage: TaskbarProbe.exe <new-output.log>\nF5: conforming repeat; F6: FORCE without readiness; Esc: exit. Auto-exit: 120s.\n", stderr);
