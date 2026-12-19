@@ -7,7 +7,7 @@ Continue SubZeroDev.WindowManager acceptance from PR #46:
 https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/46
 
 This is my disposable Windows 11 x64 VM, prepared for native shell acceptance.
-The bootstrap installs to C:\WindowManager and initially launches alongside Explorer.
+The bootstrap installs to C:\WindowManager-r16 and initially launches alongside Explorer.
 If it is not installed, run the one-command setup in the repository's
 docs/acceptance/VM-START-HERE.md. Read the installed docs/acceptance/VM-START-HERE.md,
 docs/acceptance.md, docs/acceptance/INSPECTION.md, docs/replacement-mode.md and
@@ -16,7 +16,7 @@ and acceptance-artifacts.json for the exact installed build and hashes.
 
 Inspect this guest and work through the acceptance ledger. Record the Windows
 build, graphics support, tested build, commands, expected/observed results,
-failures and recovery under C:\WindowManager\acceptance-results. Keep notification
+failures and recovery under C:\WindowManager-r16\acceptance-results. Keep notification
 contents and other personal data out of shared evidence. Keep work in PR #46;
 fetch its branch into a separate source checkout if code changes are needed.
 

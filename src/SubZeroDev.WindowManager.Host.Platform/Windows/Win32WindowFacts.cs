@@ -19,7 +19,7 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
 
     public WindowFingerprint? Fingerprint(nint hwnd)
     {
-        if (hwnd == 0 || !Native.IsWindow(hwnd))
+        if (!IsTopLevel(hwnd))
         {
             return null;
         }
@@ -30,7 +30,7 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
 
     public WindowFacts? Read(nint hwnd)
     {
-        if (hwnd == 0 || !Native.IsWindow(hwnd))
+        if (!IsTopLevel(hwnd))
         {
             return null;
         }
@@ -60,6 +60,12 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
             processId == (uint)Environment.ProcessId,
             hwnd == Native.GetShellWindow());
     }
+
+    // WinEvents also report OBJID_WINDOW for child controls (for example WinForms labels).
+    // They must never acquire a WindowKey or reach DwmRegisterThumbnail. An owned popup
+    // is still top-level, so testing GW_OWNER/GetParent would exclude valid windows.
+    private static bool IsTopLevel(nint hwnd) => hwnd != 0 && Native.IsWindow(hwnd)
+        && ((long)Native.GetWindowLongPtr(hwnd, Native.GwlStyle) & Native.WsChild) == 0;
 
     private static string ClassOf(nint hwnd)
     {
