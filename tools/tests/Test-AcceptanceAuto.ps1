@@ -266,6 +266,37 @@ try {
 finally { $graphics.Dispose(); $bitmap.Dispose() }
 Pass 'Thumbnail checks reject empty and stale frames.'
 
+# Capture coexistence only after the workers have had the stability wait to start.
+# Boundary mocks ensure this entry-point test never touches the real desktop.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $script:Soaked = $false
+    $script:Captured = 0
+    $script:PanelVerdict = ''
+    function Start-WindowManager { @{ Ready = $true; Since = [DateTimeOffset]::UtcNow } }
+    function Get-Process { param($Name, $ErrorAction) @{ Id = 1 } }
+    function Get-HostProcessIds { 7 }
+    function Start-Sleep { param($Seconds) $script:Soaked = $true }
+    function Get-HostWindows {
+        Assert-True $script:Soaked 'host windows are inspected after the stability wait'
+        @{ Title = 'SubZeroDev.WindowManager panel' }
+    }
+    function Save-Screen {
+        Assert-True $script:Soaked 'screenshot is captured after the stability wait'
+        $script:Captured++
+        'mock.png'
+    }
+    function Save-WindowDump { 'mock.json' }
+    function Get-HostProblems { param($Since) @() }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+        if ($Check -eq 'panels-visible') { $script:PanelVerdict = $Verdict }
+    }
+    Assert-True (Invoke-ProbeCoexistence -SoakSeconds 30) 'coexistence entry point completes'
+    Assert-Equal $script:Captured 1 'one settled screenshot'
+    Assert-Equal $script:PanelVerdict 'Inconclusive' 'capture timing does not turn an unreviewed picture into a pass'
+}
+Pass 'Coexistence entry point captures appearance after its stability wait.'
+
 # Run the taskbar probe entry point with process/window/UIA boundaries mocked.
 # A console window enumerates before the actual GUI window, reproducing r16's
 # missing shutdown record when the class filter is removed. No native input runs.

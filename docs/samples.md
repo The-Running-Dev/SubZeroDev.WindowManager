@@ -20,6 +20,8 @@ Each preset is four files, and a theme author can copy them as a starting point:
 - `content/assetpacks/<id>/`: `assetpack.json` and the icon images
 - `content/presets/<id>.json`: ties layout, theme, palette and asset pack together
 
+An inset panel template can name its outer `Border` `PART_Surface`. The host uses that border's bounds and uniform corner radius to clip the native panel window, including its backdrop and hit testing. Bounds are converted from DIPs using the window's current rasterization scale. Omitting the part keeps the complete rectangular surface; switching to such a theme clears the previous clip. Non-uniform corner radii use rectangular clipping to the border's bounds.
+
 ## Screenshots
 
 Take both screenshots with the same layout and the same open windows.

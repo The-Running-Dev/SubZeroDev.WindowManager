@@ -36,13 +36,15 @@ function Invoke-ProbeCoexistence {
     Add-Observation $gate 'starts-beside-explorer' Pass 'guardian and host running, a host window is visible'
     $explorer = @(Get-Process -Name explorer -ErrorAction SilentlyContinue).Count
     Add-Observation $gate 'explorer-still-running' $(if ($explorer) { 'Pass' } else { 'Fail' }) ("explorer.exe processes: $explorer")
-    $names = @(Get-HostWindows | ForEach-Object { $_.Title } | Sort-Object -Unique)
-    $shot = Save-Screen 'coexistence'
-    $dump = Save-WindowDump 'coexistence'
-    Add-Observation $gate 'panels-visible' $(if ($names.Count) { 'Inconclusive' } else { 'Fail' }) ('host windows: ' + ($names -join ' | ') + '. Whether the panels look right needs a person; see the screenshot.') @($shot, $dump)
     $before = @(Get-HostProcessIds)
     Start-Sleep -Seconds $SoakSeconds
     $after = @(Get-HostProcessIds)
+    # A visible top-level window precedes the workers' first contributions. Capture
+    # after the existing soak, rather than documenting transient startup placeholders.
+    $names = @(Get-HostWindows | ForEach-Object { $_.Title } | Sort-Object -Unique)
+    $shot = Save-Screen 'coexistence'
+    $dump = Save-WindowDump 'coexistence'
+    Add-Observation $gate 'panels-visible' $(if ($names.Count) { 'Inconclusive' } else { 'Fail' }) ('host windows after the stability wait: ' + ($names -join ' | ') + '. Review the screenshot for appearance and unfinished startup placeholders.') @($shot, $dump)
     $stable = ($before.Count -gt 0) -and (($before -join ',') -eq ($after -join ','))
     Add-Observation $gate "stable-for-$SoakSeconds-seconds" $(if ($stable) { 'Pass' } else { 'Fail' }) ('host pids before ' + ($before -join ',') + ', after ' + ($after -join ','))
     $problems = @(Get-HostProblems -Since $start.Since)

@@ -25,6 +25,7 @@ public sealed unsafe class PanelWindow
 {
     private static readonly ConcurrentDictionary<nint, (nint Previous, ZPin Pin)> Subclassed = new();
     private static nint[] _floors = [];
+    private (int Left, int Top, int Right, int Bottom, int Diameter)? _shape;
 
     private readonly Window _window;
     private readonly OverlappedPresenter _presenter;
@@ -56,9 +57,11 @@ public sealed unsafe class PanelWindow
         _window.AppWindow.Closing += (_, e) => e.Cancel = !_closeRequested;
         _window.Closed += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
         Handle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        RemoveFrame(Handle);
         // A tool window is left out of window lists, so a panel never lists itself or takes "active" from the app.
         SetWindowLongPtrW(Handle, GwlExStyle, GetWindowLongPtrW(Handle, GwlExStyle) | WsExToolWindow);
         Subclass(Handle, definition.Behaviour == PanelBehaviour.Desktop ? ZPin.Desktop : ZPin.None);
+        Panel.LayoutUpdated += RefreshShape;
     }
 
     /// <summary>
@@ -256,7 +259,103 @@ public sealed unsafe class PanelWindow
     public void Close()
     {
         _closeRequested = true;
+        Panel.LayoutUpdated -= RefreshShape;
         _window.Close();
+    }
+
+    // A window-wide SystemBackdrop also fills transparent XAML margins. Clip the
+    // HWND to the theme's explicit surface, so acrylic and hit testing end at the
+    // rounded pill. Appbar reservation and panel coordinates remain unchanged.
+    private void RefreshShape(object? sender, object e)
+    {
+        if (_closeRequested)
+        {
+            return;
+        }
+
+        var surface = Panel.Surface;
+        if (surface is null)
+        {
+            if (_shape is not null && SetWindowRgn(Handle, 0, true) != 0)
+            {
+                _shape = null;
+            }
+
+            return;
+        }
+
+        if (surface.ActualWidth <= 0 || surface.ActualHeight <= 0 || Panel.XamlRoot is null)
+        {
+            return;
+        }
+
+        var scale = Panel.XamlRoot.RasterizationScale;
+        var origin = surface.TransformToVisual(Panel).TransformPoint(new Windows.Foundation.Point());
+        var radius = surface.CornerRadius;
+        // The native round-rectangle API supports a uniform radius. Other corner
+        // shapes retain the rectangular bounds rather than clipping their content.
+        var uniform = radius.TopLeft == radius.TopRight && radius.TopLeft == radius.BottomLeft && radius.TopLeft == radius.BottomRight;
+        var shape = ((int)Math.Round(origin.X * scale), (int)Math.Round(origin.Y * scale),
+            (int)Math.Round((origin.X + surface.ActualWidth) * scale), (int)Math.Round((origin.Y + surface.ActualHeight) * scale),
+            uniform ? (int)Math.Round(2 * radius.TopLeft * scale) : 0);
+        if (_shape == shape)
+        {
+            return;
+        }
+
+        var region = shape.Item5 > 0
+            ? CreateRoundRectRgn(shape.Item1, shape.Item2, shape.Item3 + 1, shape.Item4 + 1, shape.Item5, shape.Item5)
+            : CreateRectRgn(shape.Item1, shape.Item2, shape.Item3, shape.Item4);
+        if (region == 0)
+        {
+            return;
+        }
+
+        if (SetWindowRgn(Handle, region, true) != 0)
+        {
+            _shape = shape; // Windows owns the region after a successful call.
+        }
+        else
+        {
+            DeleteObject(region);
+        }
+    }
+
+    /// <summary>Remove native frame styles left behind by a non-resizable WinUI presenter.</summary>
+    internal static void RemoveFrame(nint handle)
+    {
+        const int styleIndex = -16;
+        const nint frameStyles = 0x00C40000; // WS_CAPTION (BORDER | DLGFRAME) and WS_THICKFRAME.
+        // Showing the window or changing IsAlwaysOnTop can make the presenter
+        // restore WS_DLGFRAME. Keep the surface borderless through those changes.
+        delegate* unmanaged<nint, uint, nuint, nint, nuint, nuint, nint> procedure = &FrameProcedure;
+        SetWindowSubclass(handle, (nint)procedure, 1, 0);
+        SetWindowLongPtrW(handle, styleIndex, GetWindowLongPtrW(handle, styleIndex) & ~frameStyles);
+        SetWindowPos(handle, 0, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | 0x20 /* FRAMECHANGED */);
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint FrameProcedure(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
+    {
+        var result = DefSubclassProc(hwnd, message, wParam, lParam);
+        if (message == 0x7C /* WM_STYLECHANGING */ && unchecked((int)wParam) == -16 && lParam != 0)
+        {
+            ((StyleChange*)lParam)->New &= ~0x00C40000u;
+        }
+        else if (message == 0x82 /* WM_NCDESTROY */)
+        {
+            delegate* unmanaged<nint, uint, nuint, nint, nuint, nuint, nint> procedure = &FrameProcedure;
+            RemoveWindowSubclass(hwnd, (nint)procedure, id);
+        }
+
+        return result;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StyleChange
+    {
+        public uint Old;
+        public uint New;
     }
 
     /// <summary>
@@ -388,5 +487,29 @@ public sealed unsafe class PanelWindow
     private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(nint handle);
+
+    [DllImport("user32.dll")]
     private static extern nint CallWindowProcW(nint previous, nint hwnd, uint message, nuint wParam, nint lParam);
+
+    [DllImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint hwnd, nint procedure, nuint id, nuint data);
+
+    [DllImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(nint hwnd, nint procedure, nuint id);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
 }
