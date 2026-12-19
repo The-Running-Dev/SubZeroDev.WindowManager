@@ -1,19 +1,19 @@
 {
-  "releaseTag": "acceptance-vm-2026-12-19-r19",
-  "artifact": "WindowManager-VM-acceptance-2026-12-19-r19.zip",
-  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r19/WindowManager-VM-acceptance-2026-12-19-r19.zip",
-  "sha256": "d6ad42d3b2b02450fcbf48147d92a5dfbb43f55eefa42057ec86084ad391f0ab",
-  "bytes": 205118869,
-  "ciRun": "50519445364",
-  "ciBuildCommit": "80e387f98872004089577cd3f5a7ac84ff48b1cb",
+  "releaseTag": "acceptance-vm-2026-12-19-r20",
+  "artifact": "WindowManager-VM-acceptance-2026-12-19-r20.zip",
+  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r20/WindowManager-VM-acceptance-2026-12-19-r20.zip",
+  "sha256": "2327ef38d5ac35efb0f9cb8e219ec0e0e1b54edc33dd7ea4053e7dd5916f11b6",
+  "bytes": 205123897,
+  "ciRun": "50521493835",
+  "ciBuildCommit": "4a35e96edca752fff23ede80711aac1dc425fe20",
   "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/93",
   "appArchive": {
-    "file": "SubZeroDev.WindowManager-0.1.0-ci.107-win-x64.zip",
-    "bytes": 115934529,
-    "sha256": "a87747e345e2b88af220c7ffbc616bdcfb4eda402c77b716d554b01d980cf5d9"
+    "file": "SubZeroDev.WindowManager-0.1.0-ci.109-win-x64.zip",
+    "bytes": 115934252,
+    "sha256": "cfef3f8decd6fc8eba9d2aaab5ecd47e8781e47d8778d70e60054950aa28ef6f"
   },
   "includes": [
-    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.107-win-x64.zip",
+    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.109-win-x64.zip",
     "artifacts/acceptance-artifacts.json",
     "docs/acceptance.md",
     "docs/budgets.md",
@@ -555,6 +555,6 @@
     "tools/notification-fixture/probe/zh-TW/Microsoft.UI.Xaml.Phone.dll.mui"
   ],
   "purpose": "Public disposable-VM bootstrap bundle with the scripted acceptance suite; native acceptance remains open",
-  "bootstrapRevision": "acceptance-vm-2026-12-19-r19",
-  "sourceHeadCommit": "bb627d3165311af1b427b9f2844ea880a959cd7f"
+  "bootstrapRevision": "acceptance-vm-2026-12-19-r20",
+  "sourceHeadCommit": "e9b469fd6aeba8ed1cbdc96f2014af9c9f79af2d"
 }
