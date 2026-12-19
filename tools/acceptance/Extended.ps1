@@ -36,11 +36,26 @@ function Restart-AcceptanceShell {
     # Hand-edited plugin enablement takes effect on the next host start. Kill
     # Guardian first so this deliberate restart is not charged to its crash budget.
     Stop-WindowManager
+    $script:CurrentTaskbarTrace = Join-Path $script:Acc.Results ('host-taskbar-trace-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+    $env:SUBZERODEV_WM_TASKBAR_TRACE = $script:CurrentTaskbarTrace
     $worker = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement' -PassThru -WindowStyle Hidden
     if ($worker.WaitForExit(4000)) { throw "Replacement Guardian exited with $($worker.ExitCode) during fixture restart." }
     $ready = Start-WindowManager
     if (-not $ready.Ready) { throw $ready.Reason }
+    $live = Wait-AcceptanceInitialViews -TimeoutMs 120000
+    if (-not $live) { throw 'Replacement host did not make every initial contribution live after the fixture restart.' }
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Explorer unexpectedly started during the replacement fixture restart.' }
+}
+
+function Wait-AcceptanceInitialViews {
+    param([int] $TimeoutMs = 120000)
+    Wait-Until -TimeoutMs $TimeoutMs -PollMs 300 -Condition {
+        $ids = @(Get-HostProcessIds)
+        Get-HostLogLines | Where-Object {
+            $_.Message -match 'InitialViewsReady pid=(\d+) count=(\d+) utcMs=(\d+)\.' -and
+            $ids -contains [uint32]$Matches[1]
+        } | Select-Object -Last 1
+    }
 }
 
 function Invoke-ProbeSwitcherFallback {

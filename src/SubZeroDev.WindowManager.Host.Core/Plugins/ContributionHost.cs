@@ -461,6 +461,20 @@ public sealed class ContributionHost : IContributionHost, IAsyncDisposable
                 {
                     if (_instances.TryGetValue(instance.Id, out var current) && ReferenceEquals(current, entry))
                     {
+                        if (!ReferenceEquals(current.Channel, channel))
+                        {
+                            _pluginLogs.Write(entry.PluginId, "host", $"instance.create for {instance.Id} failed on a previous worker; ignored: {created.Error!.Detail}");
+                            return Task.CompletedTask;
+                        }
+
+                        // view.set can precede the create reply. A slow reply must not hide a
+                        // validated live view; an explicit refusal still faults the instance.
+                        if (created.Error!.Code == CoreErrorCode.Timeout && current.Reason is null && current.Model.View is not null)
+                        {
+                            _pluginLogs.Write(entry.PluginId, "host", $"instance.create for {instance.Id} timed out after its view became live; keeping the live view: {created.Error.Detail}");
+                            return Task.CompletedTask;
+                        }
+
                         _pluginLogs.Write(entry.PluginId, "host", $"instance.create for {instance.Id} failed: {created.Error!.Detail}");
                         Publish(entry, PlaceholderReason.Faulted, created.Error!.Detail);
                     }

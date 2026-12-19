@@ -54,6 +54,7 @@ public sealed class ContributionView
     private Scope _root = new(null);
     private IReadOnlyDictionary<string, JsonNode?> _state = new Dictionary<string, JsonNode?>();
     private long _revision = -1;
+    private JsonObject? _backgroundContext;
 
     public static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(4);
 
@@ -133,6 +134,18 @@ public sealed class ContributionView
     /// <summary>The first element with <paramref name="elementId"/>, in tree order.</summary>
     public FrameworkElement? Find(string elementId) => Walk().FirstOrDefault(element => element.Name == elementId);
 
+    /// <summary>A desktop panel's unused area belongs to its sole contribution, when that view declares a root context action.</summary>
+    public bool InvokeBackgroundContext(InvocationSource source)
+    {
+        if (_backgroundContext is null || Root.Content is not Control control || Reason is not null)
+        {
+            return false;
+        }
+
+        Act(control, _root, _backgroundContext, ElementEventKind.Invoked, null, source);
+        return true;
+    }
+
     /// <summary>Shows <paramref name="snapshot"/>; <paramref name="restyle"/> rebuilds even at the same revision.</summary>
     public void Render(InstanceSnapshot? snapshot, bool restyle = false)
     {
@@ -171,6 +184,7 @@ public sealed class ContributionView
             Reset();
             _revision = revision;
             Root.Content = Build(view, _root);
+            _backgroundContext = view["contextAction"] as JsonObject;
             if (!wasLive)
             {
                 LiveSinceUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -199,6 +213,7 @@ public sealed class ContributionView
         _info.Clear();
         _lists.Clear();
         _invokers.Clear();
+        _backgroundContext = null;
         _root = new Scope(null);
         Reason = null;
     }

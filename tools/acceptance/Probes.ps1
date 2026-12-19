@@ -437,10 +437,14 @@ function Invoke-ProbeReplacementState {
     $ready = Start-WindowManager -ReadyTimeoutMs 120000
     Add-Observation $gate 'usable-desktop-appears' $(if ($ready.Ready) { 'Pass' } else { 'Fail' }) $(if ($ready.Ready) { 'a host window is visible' } else { $ready.Reason })
     if (-not $ready.Ready) { return $false }
-    if ($LogonUtc) {
-        $seconds = [int]([DateTime]::UtcNow - $LogonUtc).TotalSeconds
-        Add-Observation $gate 'sign-in-to-desktop-time' Inconclusive "about $seconds s from logon to the first observed host window (includes this script's own startup; budget is replacementStartupMs in docs/budgets.md)"
+    $live = Wait-AcceptanceInitialViews
+    $elapsedText = 'No all-contributions-live event for the current host.'
+    if ($live -and $live.Message -match 'InitialViewsReady pid=(\d+) count=(\d+) utcMs=(\d+)\.') {
+        $count = [int]$Matches[2]; $liveAt = [long]$Matches[3]
+        $startAt = ([DateTimeOffset]$guardian[0].StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()
+        $elapsedText = "All $count initial contributions live $($liveAt - $startAt) ms after Guardian process creation. Native VM observation; the reference startup budget remains enforced separately by CI."
     }
+    Add-Observation $gate 'all-initial-contributions-live' $(if ($live) { 'Pass' } else { 'Fail' }) $elapsedText
     Start-Sleep -Seconds 10
     $hostIds = @(Get-HostProcessIds)
     $tray = @(Get-TopWindows -ClassName 'Shell_TrayWnd' -IncludeHidden)
@@ -555,7 +559,10 @@ function Invoke-ProbeTaskbarTransport {
     if (Test-Path -LiteralPath $baselinePath) { try { $baseline = [IO.File]::ReadAllText($baselinePath) | ConvertFrom-Json } catch { $baseline = $null } }
     $trace = $null
     if ($TracePath -and (Test-Path -LiteralPath $TracePath)) { $trace = Get-TraceFacts -Lines (Read-SharedLines $TracePath) }
-    $traceFailed = @(Get-HostLogLines | Where-Object { $_.Message -match 'TaskbarTraceFailed' }).Count -gt 0
+    # A write failure need not contain the file name. Keep every failure from
+    # this host lifetime, including failures after a partially written trace.
+    $hostStarted = @(Get-Process -Name 'SubZeroDev.WindowManager.Host' -ErrorAction SilentlyContinue | ForEach-Object { [DateTimeOffset]$_.StartTime } | Sort-Object | Select-Object -First 1)
+    $traceFailed = -not $hostStarted.Count -or @(Get-HostLogLines -Since $(if ($hostStarted.Count) { $hostStarted[0] } else { [DateTimeOffset]::MinValue }) | Where-Object { $_.Message -match 'TaskbarTraceFailed' }).Count -gt 0
     $verdict = Get-TaskbarTransportVerdict -Probe $facts -Trace $trace -TraceFailedInLog $traceFailed -Baseline $baseline -BadgeText $badgeText
     $traceText = 'host trace: none'
     if ($trace) {
@@ -574,7 +581,7 @@ function Invoke-ProbeTaskbarTransport {
 function Invoke-ProbeShowDesktop {
     $gate = 'S12.6'
     $since = [DateTimeOffset]::UtcNow
-    $desktops = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
+    $desktops = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and -not [WmAcc]::Topmost($_.Handle) })
     if (-not $desktops.Count) {
         $why = if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'no visible desktop window although the layout places the desktop-icons gadget' } else { 'not applicable here: the active layout has no desktop panel, so there is nothing for Win+D to leave visible' }
         Add-Observation $gate 'win-d-with-desktop-panel' $(if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'Inconclusive' } else { 'Skipped' }) $why @((Save-Screen 'showdesk-no-desktop'))
@@ -588,8 +595,8 @@ function Invoke-ProbeShowDesktop {
         $shotShown = Save-Screen 'showdesk-after-win-d'
         $minText = if ($minimised) { 'the fixture was minimised or hidden after Win+D' } else { 'the fixture was still visible 3.5 s after Win+D' }
         Add-Observation $gate 'win-d-minimises-the-window' $(if ($minimised) { 'Pass' } else { 'Fail' }) $minText @($shotShown)
-        $stillThere = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
-        Add-Observation $gate 'desktop-panel-stays-visible-after-win-d' $(if ($stillThere.Count) { 'Pass' } else { 'Fail' }) ("visible desktop windows before $($desktops.Count), after $($stillThere.Count)")
+        $stillThere = @(Get-HostWindows | Where-Object { $_.Handle -in @($desktops | ForEach-Object { $_.Handle }) -and -not $_.Minimized })
+        Add-Observation $gate 'desktop-panel-stays-visible-after-win-d' $(if ($stillThere.Count -eq $desktops.Count) { 'Pass' } else { 'Fail' }) ("visible desktop widget windows before $($desktops.Count), after $($stillThere.Count); wallpaper windows are excluded") @($shotShown)
         if ($minimised) {
             Send-Chord @('WIN') 'D'
             $restored = Wait-Until -TimeoutMs 3500 -PollMs 80 -Condition { $w = Get-WindowByHandle $fixture.Handle; if ($w -and $w.Visible -and -not $w.Minimized) { $w } }
@@ -624,7 +631,9 @@ function Invoke-ProbeShowDesktop {
 function Invoke-ProbeFullScreen {
     $gate = 'S12.3'
     $since = [DateTimeOffset]::UtcNow
-    $panels = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })
+    # Desktop widgets intentionally remain below ordinary applications. Only
+    # initially topmost panels participate in the fullscreen yield/restore gate.
+    $panels = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and [WmAcc]::Topmost($_.Handle) })
     if (-not $panels.Count) { Add-Observation $gate 'panels-drop-below-full-screen-window' Inconclusive 'no visible panel to observe' @((Save-Screen 'fullscreen-no-panel')); return }
     $handles = @($panels | ForEach-Object { $_.Handle })
     $normal = Start-FixtureWindow 'WM-ACC-NORMAL' 'LightGreen' 200 160

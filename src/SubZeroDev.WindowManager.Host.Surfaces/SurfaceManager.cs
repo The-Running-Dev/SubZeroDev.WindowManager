@@ -66,6 +66,7 @@ public sealed class SurfaceManager : ISurfaceManager
     private readonly IWindowModel? _windows;
     private readonly List<PanelWindow> _panels = [];
     private readonly Dictionary<Guid, ContributionView> _views = [];
+    private bool _initialViewsReported;
     private readonly Dictionary<(string Plugin, string Popup), PopupWindow> _popups = [];
     private readonly Lock _pendingGate = new();
     private readonly HashSet<Guid> _pending = [];
@@ -613,6 +614,7 @@ public sealed class SurfaceManager : ISurfaceManager
             _layout = layout;
             await ApplyCoreAsync(layout, ct);
             LayoutApplied = true;
+            ReportInitialViews();
         }
         finally
         {
@@ -666,6 +668,22 @@ public sealed class SurfaceManager : ISurfaceManager
                 Center = BuildZone(definition, "center", context, placements),
                 End = BuildZone(definition, "end", context, placements),
             };
+
+            if (definition.Behaviour == PanelBehaviour.Desktop)
+            {
+                var ids = definition.Zones.Values.SelectMany(instances => instances).Select(instance => instance.Id).ToArray();
+                if (ids.Length == 1)
+                {
+                    panel.ContextRequested += (sender, args) =>
+                    {
+                        if (!args.Handled && _views.TryGetValue(ids[0], out var view))
+                        {
+                            args.Handled = view.InvokeBackgroundContext(args.TryGetPosition(panel, out _)
+                                ? InvocationSource.Pointer : InvocationSource.Keyboard);
+                        }
+                    };
+                }
+            }
 
             var window = new PanelWindow(definition, monitor, edge, panel);
             window.Closed += (_, _) => ReleaseSpace(window);
@@ -1032,12 +1050,27 @@ public sealed class SurfaceManager : ISurfaceManager
             if (_views.TryGetValue(instanceId, out var view))
             {
                 view.Render(_contributions.Describe(instanceId));
+                ReportInitialViews();
             }
         }
         catch (Exception e)
         {
             _log.Write(LogLevel.Error, "surfaces", $"Rendering instance {instanceId} failed: {e}");
         }
+    }
+
+    /// <summary>A one-time native startup measurement, without enabling the test status hook.</summary>
+    private void ReportInitialViews()
+    {
+        if (_initialViewsReported || !LayoutApplied || _views.Count == 0
+            || _views.Values.Any(view => view.LiveSinceUtcMs is null))
+        {
+            return;
+        }
+
+        _initialViewsReported = true;
+        var liveAt = _views.Values.Max(view => view.LiveSinceUtcMs!.Value);
+        _log.Write(LogLevel.Info, "surfaces", $"InitialViewsReady pid={Environment.ProcessId} count={_views.Count} utcMs={liveAt}.");
     }
 
     /// <summary>The most specific style the theme has: float or desktop first, then the edge, then <c>Wm.Panel</c>.</summary>

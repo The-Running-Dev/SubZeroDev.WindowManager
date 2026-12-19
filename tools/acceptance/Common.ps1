@@ -73,6 +73,8 @@ public static class WmAcc
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int index);
+    public static bool Topmost(long window) { return (GetWindowLong(new IntPtr(window), -20) & 8) != 0; }
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
 
     const uint InputMouse = 0, InputKeyboard = 1;
@@ -418,8 +420,15 @@ function Start-WindowManager {
 }
 
 function Stop-WindowManager {
-    Get-Process -Name 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    [void](Wait-Until -TimeoutMs 8000 -Condition { -not (Get-Process -Name 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host' -ErrorAction SilentlyContinue) })
+    # Finish stopping Guardian before touching its child. Otherwise Guardian can
+    # restart the dying host after this function has already enumerated processes.
+    foreach ($name in 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host') {
+        foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            if (-not $process.WaitForExit(15000)) { throw "Process $($process.Id) ($name) did not exit." }
+        }
+        if (Get-Process -Name $name -ErrorAction SilentlyContinue) { throw "$name restarted during acceptance shutdown." }
+    }
 }
 
 # ---------------------------------------------------------------- fixture windows (plain Win32 apps)

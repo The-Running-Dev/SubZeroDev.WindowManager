@@ -70,6 +70,33 @@ foreach ($file in $files) {
 if ($unknown.Count) { throw ("Commands that are neither defined nor installed:`n" + ($unknown -join "`n")) }
 Pass 'every command the scripts call is defined in them or installed.'
 
+& {
+    $stop = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-WindowManager' }, $true)
+    Invoke-Expression $stop.Extent.Text
+    $script:shutdownEvents = @()
+    $script:stopped = @{}
+    function Get-Process {
+        param([string[]]$Name)
+        Assert-Equal $Name.Count 1 'Guardian and host must be stopped separately'
+        if ($Name[0] -eq 'SubZeroDev.WindowManager.Host') {
+            Assert-True ($script:shutdownEvents -contains 'wait:Guardian') 'Guardian has fully exited before host enumeration'
+        }
+        if ($script:stopped.ContainsKey($Name[0])) { return }
+        $process = [pscustomobject]@{ Id=$(if ($Name[0] -eq 'SubZeroDev.WindowManager') { 41 } else { 42 }); Name=$Name[0] }
+        $process | Add-Member ScriptMethod WaitForExit {
+            param($Milliseconds)
+            $script:shutdownEvents += $(if ($this.Id -eq 41) { 'wait:Guardian' } else { 'wait:Host' })
+            $script:stopped[$this.Name] = $true
+            return $true
+        }
+        $process
+    }
+    function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
+    Stop-WindowManager
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host' 'shutdown completes parent before child'
+}
+Pass 'actual shutdown entry point waits for Guardian before stopping its child.'
+
 # Exercise the actual fixture setup and rollback on isolated files. No native
 # input or host is involved, and an existing layout must survive byte for byte.
 . (Join-Path $modules 'Extended.ps1')
@@ -434,13 +461,20 @@ Pass 'Coexistence entry point captures appearance after its stability wait.'
         function Get-TaskbarProbeBadgeText { $badges }
         function Save-Screen { 'mock.png' }
         function Save-UiaDump { 'mock-uia.json' }
-        function Get-HostLogLines { @() }
+        $script:TraceFailure = $false
+        function Get-Process { param($Name, $ErrorAction) [pscustomobject]@{ StartTime = [datetime]'2026-12-19T17:20:00Z' } }
+        function Get-HostLogLines { param($Since)
+            Assert-Equal $Since ([DateTimeOffset][datetime]'2026-12-19T17:20:00Z') 'trace failures are scoped to this host lifetime'
+            if ($script:TraceFailure) { [pscustomobject]@{ Message = 'TaskbarTraceFailed: There is not enough space on the disk.' } }
+        }
         function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
-            Assert-Equal $Verdict 'Pass' "taskbar entry point: $Detail"
+            Assert-Equal $Verdict $(if ($script:TraceFailure) { 'Inconclusive' } else { 'Pass' }) "taskbar entry point: $Detail"
             Assert-Equal @($Evidence).Count 11 'log, final screenshot, four paired badge captures and trace'
         }
         Invoke-ProbeTaskbarTransport -Mode Host -TracePath (Join-Path $scratch 'trace')
         Assert-Equal ([WmAcc]::Closed) 42 'close the GUI window, not the console'
+        $script:TraceFailure = $true
+        Invoke-ProbeTaskbarTransport -Mode Host -TracePath (Join-Path $scratch 'trace')
     }
     finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
