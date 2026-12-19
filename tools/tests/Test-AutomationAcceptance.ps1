@@ -93,12 +93,15 @@ try {
     $global:wmAutomationTest.Mode = 'Failed'
     Run-Hook 'coexistence' | Out-Null
     Run-Hook 'replacement' | Out-Null
-    Expect-Failure { Run-Hook 'restored' } '1 checks failed'
+    $summary = Run-Hook 'restored'
+    if ($summary.AcceptanceStatus -ne 'Failed') { throw 'Probe failures must remain recorded before fresh sign-ins.' }
+    . (Join-Path $stage 'tools/automation/summary.ps1')
+    Expect-Failure { Write-AcceptanceSummary -Results $guestResults -OutputPath $temp -Step 'signin-final' -RequireSuccess } '1 checks failed'
     $global:wmAutomationTest.Mode = 'Empty'
     Expect-Failure { Run-Hook 'coexistence' } 'empty or malformed'
     Remove-Item -LiteralPath (Join-Path $packages 'suite/suite.zip')
     Expect-Failure { Run-Hook 'coexistence' } 'does not exist'
-    'PASS: real pinned bundle staging, corruption/overwrite refusal, all three hook phases, evidence, inconclusive summaries, failed and missing observations.'
+    'PASS: real pinned bundle staging, corruption/overwrite refusal, hook phases, evidence, inconclusive summaries, deferred final failure and missing observations.'
 } finally {
     $env:LOCALAPPDATA = $savedLocalAppData
 }

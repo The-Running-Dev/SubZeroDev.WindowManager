@@ -1,5 +1,21 @@
 # VM visual review and physical-device coverage
 
+## r23 follow-up
+
+[Native r23 run 50534449217](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50534449217) completed with five failed replacement-mode observations. Disabled contributions prevented the initial-view readiness receipt, the lifetime observer was not explicitly enabled, and a notification broker error obscured the account switch's off state. The independent notification producer also read history before sending; it never reached its marker within the fixture deadline. These remain software failures pending the corrected candidate's native run. Earlier aggregate failure prevented the fresh-sign-in stages; final adjudication now occurs after those independent stages.
+
+All five r23 static images were directly inspected under `guest-evidence/Standard/restored/acceptance-results` in artifact `vm-evidence-50534449217-1-SzaVerify01` (inner ZIP SHA-256 `eae9bac50070efa3d6e2979f2c3479e5d265057319085eea89d339f4d1e3b41f`):
+
+| Check | Screenshot | Direct visual result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261219-203129-297.png` | Pass: loaded Apps/clock, separate Explorer taskbar, no placeholder or native frame. |
+| Coexistence glass | `coexistence-preset-glass-20261219-203208-743.png` | Pass: inset rounded pill, legible controls, wallpaper visible outside the corners. |
+| Coexistence retro | `coexistence-preset-retro-20261219-203212-445.png` | Pass: opaque square gray panel, navy icon and intended bevels above Explorer. |
+| Replacement glass | `replacement-run-preset-glass-20261219-204343-376.png` | Pass: bottom inset pill and edge-to-edge wallpaper without the Explorer taskbar or unwanted native frame. |
+| Replacement retro | `replacement-run-preset-retro-20261219-204347-164.png` | Pass: square opaque panel, intended bevels, legible controls and unframed wallpaper. |
+
+This separate 5/5 static review preserves the raw Inconclusive observations. It does not qualify animation, physical displays, or the software failures above.
+
 ## Evidence inspected
 
 All five remaining appearance observations were inspected directly in r17, corrected, and inspected again in [native r18 run 50505522737](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50505522737). **The five fresh r18 static visual checks pass.** The reference and unmodified replacement-mode sample pair are in [samples.md](../samples.md).

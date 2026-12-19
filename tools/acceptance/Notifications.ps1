@@ -1,4 +1,20 @@
 # Test identities and consent are set up outside the product, only in the disposable guest.
+function Save-AcceptanceNotificationPlatform {
+    param([string]$Label)
+    # Read-only broker diagnostics, without reading any notification contents.
+    try {
+        [pscustomobject]@{
+            utc = [DateTime]::UtcNow.ToString('o')
+            services = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'Wpn%'" |
+                Select-Object Name, State, StartMode, ProcessId, ExitCode)
+            processes = @(Get-Process explorer,ShellExperienceHost,RuntimeBroker,StartMenuExperienceHost -ErrorAction SilentlyContinue |
+                Select-Object ProcessName, Id, SessionId)
+            packages = @(Get-AppxPackage Microsoft.Windows.ShellExperienceHost |
+                Select-Object Name, PackageFullName, Status, InstallLocation)
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:Acc.Results ("notification-platform-$Label.json")) -Encoding UTF8
+    } catch { Write-Warning "Notification platform diagnostics: $($_.Exception.Message)" }
+}
+
 function Grant-AcceptanceNotificationAccess {
     param([string]$Directory, [string]$FamilyPrefix)
     $name = if ($FamilyPrefix -eq 'SubZeroDev.WindowManager.Notifications') { 'NotificationAccess.exe' } else { 'SubZeroDev.WindowManager.NotificationProbe.exe' }
@@ -44,6 +60,7 @@ function Invoke-ProbeNotificationSetup {
     $value = Get-AcceptanceToastEnabled
     if ($null -ne $value -and $value -eq 0) { throw 'Windows notifications are switched off in this fixture.' }
     Add-Observation 'S24.9' 'windows-notifications-switch' Pass 'Windows notification switch is enabled (or uses its enabled default); test trust and access were prepared outside the product.'
+    Save-AcceptanceNotificationPlatform 'prepared'
 }
 
 function Get-AcceptanceToastEnabled {
@@ -86,6 +103,7 @@ function Invoke-ProbeNotificationSwitch {
 }
 
 function Invoke-ProbeNativeNotifications {
+    Save-AcceptanceNotificationPlatform 'replacement-before'
     $probe = Join-Path $script:Acc.Install 'notification-fixture\probe'
     $exe = Join-Path $probe 'SubZeroDev.WindowManager.NotificationProbe.exe'
     $activation = Join-Path $probe 'acceptance-activation.txt'
@@ -120,6 +138,7 @@ function Invoke-ProbeNativeNotifications {
     if ($activated) { Copy-Item -LiteralPath $activation -Destination (Join-Path $script:Acc.Results 'notification-aumid-activation.txt') -Force }
     Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.'
     } finally {
+        Save-AcceptanceNotificationPlatform 'replacement-after'
         $logPath = Join-Path $probe 'probe-output.txt'
         if (Test-Path -LiteralPath $logPath) {
             Copy-Item -LiteralPath $logPath -Destination (Join-Path $script:Acc.Results 'notification-producer.txt') -Force

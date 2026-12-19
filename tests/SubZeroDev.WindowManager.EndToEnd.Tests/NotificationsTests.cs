@@ -196,6 +196,7 @@ public sealed partial class NotificationsTests
             ("missing", "allowed", true, "IdentityMissing", "The notification helper is not registered."),
             ("ok", "denied", true, "AccessDenied", "Notification access is not allowed."),
             ("ok", "allowed", false, "NotificationsOff", "Notifications are switched off for your account."),
+            ("ok", "unspecified", false, "NotificationsOff", "Notifications are switched off for your account."),
         })
         {
             WriteFake(run, Fake(identity, access, switchedOn, NewItem("n1", "app.one", "One", "hello", minutesAgo: 1)));

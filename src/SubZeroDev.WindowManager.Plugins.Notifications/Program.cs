@@ -472,12 +472,17 @@ public sealed class NotificationsPlugin : Plugin
             return ErrorNames.IdentityMissing;
         }
 
+        if (!snapshot.SwitchedOn)
+        {
+            return ErrorNames.NotificationsOff;
+        }
+
         if (snapshot.Access != "allowed")
         {
             return ErrorNames.AccessDenied;
         }
 
-        return snapshot.SwitchedOn ? null : ErrorNames.NotificationsOff;
+        return null;
     }
 
     private void PublishAll()

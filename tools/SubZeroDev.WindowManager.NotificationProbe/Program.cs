@@ -69,7 +69,7 @@ if (accessOnly)
     return;
 }
 
-try
+if (!acceptance) try
 {
     listener.NotificationChanged += (_, _) => { };
     Report("notificationChangedEvent", "subscribed");
@@ -94,9 +94,14 @@ async Task<IReadOnlyList<UserNotification>> Read()
     }
 }
 
-var before = await Read();
-Report("existingToasts", before.Count);
-Report("existingApps", before.Select(n => n.AppInfo?.AppUserModelId).Distinct().Count());
+// The acceptance producer is independent of the listener under test. In
+// particular, a slow or unavailable history broker must not prevent it sending.
+if (!acceptance)
+{
+    var before = await Read();
+    Report("existingToasts", before.Count);
+    Report("existingApps", before.Select(n => n.AppInfo?.AppUserModelId).Distinct().Count());
+}
 
 AppNotificationManager? manager = null;
 var producerAppId = "";

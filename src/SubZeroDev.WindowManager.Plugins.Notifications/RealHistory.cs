@@ -36,6 +36,14 @@ public sealed class RealHistory : INotificationHistory
             return new HistorySnapshot("none", "unspecified", switchedOn, []);
         }
 
+        // An off account switch is already an actionable setup state. Windows can
+        // make its notification broker unavailable in this state; do not replace
+        // that state with an unrelated COM activation/read error.
+        if (!switchedOn)
+        {
+            return new HistorySnapshot("ok", "unspecified", false, []);
+        }
+
         UserNotificationListener listener;
         string access;
         try

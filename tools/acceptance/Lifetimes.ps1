@@ -31,6 +31,14 @@ function Invoke-ProbeWindowLifetimes {
     if (Test-Path -LiteralPath $data) { throw 'Refusing to overwrite existing window-lifetime observer data.' }
     if (-not (Test-Path -LiteralPath (Join-Path $source 'WindowLifetimeProbe.exe'))) { throw 'The native window-lifetime fixture is missing.' }
     $original = [IO.File]::ReadAllBytes($layoutPath)
+    $settingsPath = Join-Path $script:Acc.DataRoot 'settings.json'
+    $settingsExisted = Test-Path -LiteralPath $settingsPath
+    $originalSettings = if ($settingsExisted) { [IO.File]::ReadAllBytes($settingsPath) } else { $null }
+    $settings = if ($settingsExisted) { Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{ schemaVersion = 1 } }
+    if (-not $settings.PSObject.Properties['plugins']) { $settings | Add-Member plugins ([pscustomobject]@{}) }
+    # User-installed plugins default to disabled. This real SDK observer needs
+    # explicit fixture consent; production enablement policy remains unchanged.
+    $settings.plugins | Add-Member -NotePropertyName 'acceptance.window-lifetimes' -NotePropertyValue ([pscustomobject]@{ enabled = $true }) -Force
     $layout = [Text.Encoding]::UTF8.GetString($original) | ConvertFrom-Json
     $layout.panels[0].zones.end = @($layout.panels[0].zones.end) + @([pscustomobject]@{
         id = [guid]::NewGuid().ToString(); plugin = 'acceptance.window-lifetimes'; contribution = 'status'
@@ -40,6 +48,7 @@ function Invoke-ProbeWindowLifetimes {
         [IO.Directory]::CreateDirectory($plugin) | Out-Null
         Get-ChildItem -LiteralPath $source -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $plugin -Recurse -Force }
         [IO.File]::WriteAllText($layoutPath, ($layout | ConvertTo-Json -Depth 30), $script:AccUtf8)
+        [IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json -Depth 30), $script:AccUtf8)
         Restart-AcceptanceShell
         $hostIds = @(Get-HostProcessIds)
         if ($hostIds.Count -ne 1) { throw 'Expected exactly one host before the window-lifetime test.' }
@@ -88,6 +97,8 @@ function Invoke-ProbeWindowLifetimes {
         Stop-WindowManager
         if (Test-Path -LiteralPath $feed) { Copy-Item -LiteralPath $feed -Destination (Join-Path $script:Acc.Results 'window-lifetimes-feed.jsonl') -Force }
         [IO.File]::WriteAllBytes($layoutPath, $original)
+        if ($settingsExisted) { [IO.File]::WriteAllBytes($settingsPath, $originalSettings) }
+        else { Remove-Item -LiteralPath $settingsPath -Force -ErrorAction SilentlyContinue }
         # Both exact paths were verified absent before this fixture created them.
         foreach ($owned in @($plugin, $data)) {
             $resolved = [IO.Path]::GetFullPath($owned)

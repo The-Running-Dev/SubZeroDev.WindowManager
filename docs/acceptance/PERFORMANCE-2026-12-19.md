@@ -52,3 +52,18 @@ The seven failures exposed acceptance-fixture defects: the second publish reused
 [CI 50531233315](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50531233315), source `4187c07e5f9def72628e540040c0b87c26773bfd`, retains the `budgets` artifact. On its four-processor runner the three C7 runs draw all 300 buttons. Median draw time is 586.54 ms (max 589.04), host private memory 88.03 MB (max 90.34), and snapshot-paused idle 0.83% of one core (max 0.89). With snapshots active the same-process median is 17.78% (max 19.80). This supports substantial diagnostic-snapshot overhead, not a claim that the paused measurement represents a hook-free production host. C7 has no invented threshold: ten reference/CI measurements are still required before defining a strip budget.
 
 The same CI run passes the existing budgets: startup median 879 ms / 2400 ms budget, host private memory 43.12 / 73 MB, host idle 3.85% / 6.5%, replacement startup 8890 / 12220 ms, tracking-only 300-window host memory 46.58 / 73 MB and idle 2.32% / 6.5%. All nine isolated fake-provider notification idle intervals pass, ranging from 0.156% to 0.937% of one core. This fake-provider result is separate from the three real-provider VM measurements above.
+
+## r23 source CI qualification
+
+[CI 50533296126](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50533296126), source `9b471fb71920f963c11d89800732f55cb51bc1eb`, passes all six jobs, and [release 50533296086](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50533296086) passes separately. The build reports 500 Core tests passed, 161 desktop tests passed and 11 desktop tests skipped. The `budgets` artifact records all existing budgets passing on their first attempt on a four-processor runner:
+
+| Measurement | Median | Maximum | Unchanged budget |
+| --- | --- | --- | --- |
+| Startup | 1134 ms | 1411 ms | 2400 ms |
+| Host private memory | 44.01 MB | 44.45 MB | 73 MB |
+| Host idle, one core | 4.90% | 5.13% | 6.5% |
+| Replacement startup | 9942 ms | 9957 ms | 12220 ms |
+| Tracking-only 300-window host memory | 48.44 MB | 50.11 MB | 73 MB |
+| Tracking-only 300-window host idle, one core | 2.76% | 3.05% | 6.5% |
+
+The three C7 samples draw all 300 buttons. Median draw time is 677.58 ms (max 775.31), host private memory 87.07 MB (max 89.13), and snapshot-paused idle 1.46% of one core (max 1.77). With diagnostics active the median is 24.23% (max 25.61). This remains an experimental comparison with no new threshold; it does not qualify performance on the intended physical machine. All nine isolated fake-provider notification idle intervals pass, ranging from 0.156% to 1.250% of one core. Native notification history, activation and real-provider measurements require the separate VM evidence.

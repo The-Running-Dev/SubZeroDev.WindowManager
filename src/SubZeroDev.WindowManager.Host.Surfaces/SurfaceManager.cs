@@ -1063,13 +1063,15 @@ public sealed class SurfaceManager : ISurfaceManager
     private void ReportInitialViews()
     {
         if (_initialViewsReported || !LayoutApplied || _views.Count == 0
-            || _views.Values.Any(view => view.LiveSinceUtcMs is null))
+            || _views.Values.Any(view => view.LiveSinceUtcMs is null && view.Reason != nameof(PlaceholderReason.Disabled)))
         {
             return;
         }
 
         _initialViewsReported = true;
-        var liveAt = _views.Values.Max(view => view.LiveSinceUtcMs!.Value);
+        // An explicitly disabled contribution is settled, not a worker still starting.
+        // Faulted, missing and other unfinished contributions must still block this receipt.
+        var liveAt = _views.Values.Max(view => view.LiveSinceUtcMs) ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _log.Write(LogLevel.Info, "surfaces", $"InitialViewsReady pid={Environment.ProcessId} count={_views.Count} utcMs={liveAt}.");
     }
 

@@ -849,11 +849,17 @@ Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign nat
         foreach ($case in @('normal','restart-key-changed','host-changed','same-key','exhausted')) {
             $script:LifetimeCase=$case; $script:ObserverRestarted=$false; $script:Reused=$false; $script:Restarts=0; $script:LifetimeVerdicts=@{}
             [IO.File]::WriteAllBytes($layout,$bytes)
+            $settings = Join-Path $script:Acc.DataRoot 'settings.json'
+            $settingsBytes = [Text.Encoding]::UTF8.GetBytes("{`r`n  `"schemaVersion`": 1, `"plugins`": {`"unrelated`": {`"enabled`": true}}`r`n}")
+            if ($case -eq 'normal') { Remove-Item -LiteralPath $settings -Force -ErrorAction SilentlyContinue }
+            else { [IO.File]::WriteAllBytes($settings,$settingsBytes) }
             $data=Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes'
             # The observer creates its own data directory during plugin startup.
             function Restart-AcceptanceShell {
                 $script:Restarts++
                 if ($script:Restarts -eq 1) {
+                    $enabled = Get-Content (Join-Path $script:Acc.DataRoot 'settings.json') -Raw | ConvertFrom-Json
+                    Assert-True $enabled.plugins.'acceptance.window-lifetimes'.enabled 'user observer is explicitly enabled before host restart'
                     [IO.Directory]::CreateDirectory((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes')) | Out-Null
                     [IO.File]::WriteAllText((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes\windows.jsonl'),'mock feed')
                 }
@@ -870,6 +876,8 @@ Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign nat
                 Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Fail 'same key after handle reuse fails'
             } else { Assert-True $errorText "entry point rejects $case" }
             Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layout))) ([Convert]::ToBase64String($bytes)) 'layout restored byte for byte'
+            if ($case -eq 'normal') { Assert-True (-not (Test-Path -LiteralPath $settings)) 'absent settings restored' }
+            else { Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($settings))) ([Convert]::ToBase64String($settingsBytes)) 'settings restored byte for byte' }
             Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:Acc.DataRoot 'plugins\acceptance.window-lifetimes'))) 'fixture plugin removed'
             Assert-True (-not (Test-Path -LiteralPath $data)) 'fixture data removed after copying evidence'
             Assert-Equal $script:Restarts 2 'normal shell restored after every result'
