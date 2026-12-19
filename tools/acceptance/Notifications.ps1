@@ -45,6 +45,37 @@ function Invoke-ProbeNotificationSetup {
     Add-Observation 'S24.9' 'windows-notifications-switch' Pass 'Windows notification switch is enabled (or uses its enabled default); test trust and access were prepared outside the product.'
 }
 
+function Invoke-ProbeNotificationSwitch {
+    # External fixture setup, never product policy: use the real account switch
+    # that Windows and RealHistory read, then restore its original absent/value state.
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+    $original = Get-ItemPropertyValue -Path $key -Name ToastEnabled -ErrorAction SilentlyContinue
+    if ($null -ne $original -and $original -eq 0) { throw 'The notification fixture must start with notifications enabled.' }
+    try {
+        Set-ItemProperty -Path $key -Name ToastEnabled -Value 0 -Type DWord
+        Restart-AcceptanceShell
+        Send-Chord 'WIN' 'N'
+        $popup = Wait-PopupOpen 8000
+        if (-not $popup) { throw 'The notification setup popup did not open with the account switch off.' }
+        $off = Wait-Until -TimeoutMs 15000 -Condition {
+            Find-UiaItem -Handle $popup.Handle -NameLike 'Notifications are switched off for your account.'
+        }
+        $stillOff = (Get-ItemPropertyValue -Path $key -Name ToastEnabled) -eq 0
+        Add-Observation 'S24.9' 'account-switch-off-is-observed' $(if ($off -and $stillOff) { 'Pass' } else { 'Fail' }) 'The fixture set the real Windows account switch off; the normally launched worker must show its switched-off setup state and leave the switch off.' @((Save-Screen 'notification-switch-off'), (Save-UiaDump $popup.Handle 'notification-switch-off'))
+        if (-not $off -or -not $stillOff) { throw 'The production notification worker did not respect the account switch.' }
+    } finally {
+        if ($null -eq $original) { Remove-ItemProperty -Path $key -Name ToastEnabled -ErrorAction SilentlyContinue }
+        else { Set-ItemProperty -Path $key -Name ToastEnabled -Value $original -Type DWord }
+        Restart-AcceptanceShell
+    }
+    Send-Chord 'WIN' 'N'
+    $popup = Wait-PopupOpen 8000
+    if (-not $popup) { throw 'The notification centre did not reopen after restoring the account switch.' }
+    $enabled = Find-UiaItem -Handle $popup.Handle -NameLike 'Clear all notifications'
+    Add-Observation 'S24.9' 'account-switch-restored' $(if ($enabled) { 'Pass' } else { 'Fail' }) 'Restoring the original enabled/default switch must restore the real notification centre.' @((Save-Screen 'notification-switch-restored'), (Save-UiaDump $popup.Handle 'notification-switch-restored'))
+    Close-OpenPopups
+}
+
 function Invoke-ProbeNativeNotifications {
     $probe = Join-Path $script:Acc.Install 'notification-fixture\probe'
     $exe = Join-Path $probe 'SubZeroDev.WindowManager.NotificationProbe.exe'

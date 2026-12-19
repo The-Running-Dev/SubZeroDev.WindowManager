@@ -865,3 +865,43 @@ Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign nat
     } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
 Pass 'Window-lifetime entry point checks native reuse and worker continuity and restores the shell after success, failure and exhaustion.'
+
+# Exercise the real switch-probe entry point with only OS/input boundaries mocked.
+& {
+    . (Join-Path $modules 'Notifications.ps1')
+    function Get-ItemPropertyValue { param($Path,$Name,$ErrorAction) return $script:SwitchValue }
+    function Set-ItemProperty { param($Path,$Name,$Value,$Type) $script:SwitchValue=$Value }
+    function Remove-ItemProperty { param($Path,$Name,$ErrorAction) $script:SwitchValue=$null }
+    function Restart-AcceptanceShell { $script:SwitchRestarts++ }
+    function Send-Chord { param($Modifier,$Key) }
+    function Wait-PopupOpen { param($TimeoutMs) return [pscustomobject]@{ Handle=9 } }
+    function Wait-Until { param($TimeoutMs,$Condition) & $Condition }
+    function Find-UiaItem {
+        param($Handle,$NameLike)
+        if ($NameLike -eq 'Notifications are switched off for your account.') { return $script:SwitchReportsOff }
+        if ($NameLike -eq 'Clear all notifications') { return $null -eq $script:SwitchValue -or $script:SwitchValue -eq 1 }
+        throw "Unexpected switch UI query: $NameLike"
+    }
+    function Save-Screen { param($Name) return "$Name.png" }
+    function Save-UiaDump { param($Handle,$Name) return "$Name.json" }
+    function Close-OpenPopups { }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:SwitchVerdicts[$Check]=$Verdict }
+    foreach ($original in @($null,1)) {
+        foreach ($reportsOff in @($true,$false)) {
+            $script:SwitchValue=$original; $script:SwitchReportsOff=$reportsOff; $script:SwitchRestarts=0; $script:SwitchVerdicts=@{}
+            $failure=$null
+            try { Invoke-ProbeNotificationSwitch } catch { $failure=$_.Exception.Message }
+            Assert-Equal $script:SwitchValue $original 'account switch is restored, including its absent default'
+            Assert-Equal $script:SwitchRestarts 2 'normal notification worker restored even after failure'
+            if ($reportsOff) {
+                Assert-True (-not $failure) "switch entry point succeeds: $failure"
+                Assert-Equal $script:SwitchVerdicts['account-switch-off-is-observed'] Pass 'actual switched-off UI required'
+                Assert-Equal $script:SwitchVerdicts['account-switch-restored'] Pass 'enabled centre required after restore'
+            } else {
+                Assert-True $failure 'missing switched-off UI fails'
+                Assert-Equal $script:SwitchVerdicts['account-switch-off-is-observed'] Fail 'wrong UI cannot qualify switch'
+            }
+        }
+    }
+}
+Pass 'Notification switch entry point checks production UI and restores explicit and default settings after success or failure.'
