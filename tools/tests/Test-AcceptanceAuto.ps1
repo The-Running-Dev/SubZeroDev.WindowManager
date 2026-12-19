@@ -99,6 +99,32 @@ try {
 } finally { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
 Pass 'the real desktop fixture selects the active layout, preserves the taskbar and restores absent/existing layouts.'
 
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    $probeRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-fallback-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($probeRoot) | Out-Null
+    $script:Acc = [pscustomobject]@{ DataRoot=$probeRoot }
+    $settingsPath = Join-Path $probeRoot 'settings.json'
+    $settingsBefore = '{"schemaVersion":1,"plugins":{"subzerodev.switcher":{"enabled":true}}}'
+    [IO.File]::WriteAllText($settingsPath, $settingsBefore)
+    $script:RestartStates = @()
+    function Restart-AcceptanceShell {
+        $script:RestartStates += (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).plugins.'subzerodev.switcher'.enabled
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition) $true }
+    function Start-FixtureWindow { throw 'fixture-failure-sentinel' }
+    function Stop-Fixtures { }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail) }
+    try {
+        $failed = $false
+        try { Invoke-ProbeSwitcherFallback } catch { $failed = $_.Exception.Message -eq 'fixture-failure-sentinel' }
+        Assert-True $failed 'fixture failure propagates instead of passing fallback'
+        Assert-Equal ($script:RestartStates -join ',') 'False,True' 'actual fallback entry point restarts after disabling and restoring settings'
+        Assert-Equal ([IO.File]::ReadAllText($settingsPath)) $settingsBefore 'fallback restores exact settings even when a native fixture fails'
+    } finally { Remove-Item -LiteralPath $probeRoot -Recurse -Force }
+}
+Pass 'fallback entry point applies enablement through restarts and restores settings on failure.'
+
 foreach ($file in $files) {
     $text = [IO.File]::ReadAllText($file)
     if ($text -match '\$env:SUBZERODEV_WM_TEST_HOOK\s*=') { throw "$file sets the test hook; the real-desktop suite must not." }

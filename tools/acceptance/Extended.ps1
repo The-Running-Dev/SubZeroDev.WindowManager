@@ -32,6 +32,17 @@ function Restore-AcceptanceDesktopLayout {
     Remove-Item -LiteralPath $receipt -Force
 }
 
+function Restart-AcceptanceShell {
+    # Hand-edited plugin enablement takes effect on the next host start. Kill
+    # Guardian first so this deliberate restart is not charged to its crash budget.
+    Stop-WindowManager
+    $worker = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement' -PassThru -WindowStyle Hidden
+    if ($worker.WaitForExit(4000)) { throw "Replacement Guardian exited with $($worker.ExitCode) during fixture restart." }
+    $ready = Start-WindowManager
+    if (-not $ready.Ready) { throw $ready.Reason }
+    if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Explorer unexpectedly started during the replacement fixture restart.' }
+}
+
 function Invoke-ProbeSwitcherFallback {
     $path = Join-Path $script:Acc.DataRoot 'settings.json'
     $existed = Test-Path -LiteralPath $path
@@ -41,6 +52,7 @@ function Invoke-ProbeSwitcherFallback {
     $settings.plugins | Add-Member -NotePropertyName 'subzerodev.switcher' -NotePropertyValue ([pscustomobject]@{ enabled = $false }) -Force
     try {
         [IO.File]::WriteAllText($path, ($settings | ConvertTo-Json -Depth 30), $script:AccUtf8)
+        Restart-AcceptanceShell
         $disabled = [bool](Wait-Until -TimeoutMs 20000 -PollMs 200 -Condition { -not (Get-Process -Name 'SubZeroDev.WindowManager.Plugins.Switcher' -ErrorAction SilentlyContinue) })
         if (-not $disabled) { throw 'The switcher worker did not stop after disabling it in settings.' }
         $a = Start-FixtureWindow 'WM-ACC-FALLBACK-A' 'Plum' 80 80
@@ -59,6 +71,7 @@ function Invoke-ProbeSwitcherFallback {
     } finally {
         if ($existed) { [IO.File]::WriteAllBytes($path, $original) } else { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
         Stop-Fixtures
+        Restart-AcceptanceShell
         $ready = Wait-Until -TimeoutMs 20000 -Condition { Get-Process -Name 'SubZeroDev.WindowManager.Plugins.Switcher' -ErrorAction SilentlyContinue }
         Add-Observation 'S31' 'enabled-after-fallback' $(if ($ready) { 'Pass' } else { 'Fail' }) 'The original settings were restored and the switcher worker must restart.'
     }

@@ -181,6 +181,7 @@ function Start-ReplacementArm {
     $on = Invoke-Guardian @('--shell', 'on') 'shell-on'
     if ($on.ExitCode -ne 0) {
         $State.phase = 'aborted'; Save-State $State; Remove-ResumeTask; Remove-TaskbarTraceVariable
+        Restore-AcceptanceDesktopLayout
         Add-Observation 'Replacement' 'shell-on' Fail ("--shell on exited with $($on.ExitCode); see $($on.Output) and $($on.Error). Nothing was changed.")
         return $false
     }
@@ -292,6 +293,7 @@ function Complete-Run {
 function Invoke-AbortRun {
     $null = Initialize-Acceptance -Install $install -Results $results -Stage 'abort'
     Stop-WindowManager
+    Restore-AcceptanceDesktopLayout
     $off = Invoke-Guardian @('--shell', 'off') 'abort-shell-off'
     Remove-ResumeTask
     Remove-TaskbarTraceVariable
