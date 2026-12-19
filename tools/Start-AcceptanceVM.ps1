@@ -26,11 +26,11 @@ param(
     param([string] $Destination, [bool] $SkipLaunch, [string] $LocalBundle)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r18/WindowManager-VM-acceptance-2026-12-19-r18.zip'
-    $bundleSha256 = 'f35496a4e2f5ff235d4d82d97ec344c999bb6e410cfdcc270f521ad8132877e6'
-    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.101-win-x64.zip'
-    $appSha256 = '656b5e2be274e58e1f9ed4ed7c9bd1297e71928bd201dbcbbec8fa3a87dc0a19'
-    $buildCommit = '45797dc4e5c2cffa7d143808223db0827d96fc75'
+    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-19-r19/WindowManager-VM-acceptance-2026-12-19-r19.zip'
+    $bundleSha256 = 'd6ad42d3b2b02450fcbf48147d92a5dfbb43f55eefa42057ec86084ad391f0ab'
+    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.107-win-x64.zip'
+    $appSha256 = 'a87747e345e2b88af220c7ffbc616bdcfb4eda402c77b716d554b01d980cf5d9'
+    $buildCommit = '80e387f98872004089577cd3f5a7ac84ff48b1cb'
     $temporary = $null
     $stage = $null
 
@@ -115,7 +115,7 @@ param(
             $download = Join-Path $temporary 'candidate.zip'
             if ($LocalBundle) { Copy-Item -LiteralPath $LocalBundle -Destination $download }
             else {
-                Write-Host 'Downloading the pinned VM candidate (about 116 MB)...'
+                Write-Host 'Downloading the pinned VM candidate (about 200 MB)...'
                 $originalTls = [Net.ServicePointManager]::SecurityProtocol
                 try {
                     [Net.ServicePointManager]::SecurityProtocol = $originalTls -bor [Net.SecurityProtocolType]::Tls12
