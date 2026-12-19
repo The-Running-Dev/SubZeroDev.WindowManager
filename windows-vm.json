@@ -38,6 +38,73 @@
       "Script": "tools/automation/windowmanager.ps1",
       "TimeoutSeconds": 900,
       "FreshSignIn": true
+    },
+    {
+      "Id": "signin-prepare",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600
+    },
+    {
+      "Id": "signin-settings",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "ShellProcess": "SubZeroDev.WindowManager.exe"
+    },
+    {
+      "Id": "signin-settings-restored",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true
+    },
+    {
+      "Id": "signin-command",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "ShellProcess": "SubZeroDev.WindowManager.exe"
+    },
+    {
+      "Id": "signin-budget",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "ShellProcess": "SubZeroDev.WindowManager.exe"
+    },
+    {
+      "Id": "signin-missing",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true
+    },
+    {
+      "Id": "signin-shift",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "HoldShiftAtSignIn": true
+    },
+    {
+      "Id": "signin-final",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/fresh-signin.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true
     }
   ]
 }

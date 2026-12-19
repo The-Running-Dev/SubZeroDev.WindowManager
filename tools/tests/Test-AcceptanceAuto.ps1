@@ -1,5 +1,6 @@
 # Unit-tests the pure decision logic of the scripted VM acceptance suite and statically checks the
-# scripts. Touches no desktop, registry, process or input, so it is safe on any machine and in CI.
+# scripts. Changes no desktop, registry, process or input; reads the caller's own
+# Windows logon identity and confines fixture file changes to temporary folders.
 # Run with Windows PowerShell 5.1 and with PowerShell 7.
 [CmdletBinding()]
 param()
@@ -12,6 +13,7 @@ $files = @(
     (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
     (Join-Path $modules 'Recovery.ps1'),
     (Join-Path $modules 'Lifetimes.ps1'),
+    (Join-Path $modules 'FreshSignIn.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -945,3 +947,4 @@ Pass 'Notification switch entry point checks production UI and restores explicit
     } finally { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
 Pass 'Shell-role entry point requires matching native identities, a supported transition or access denial, and verified restoration.'
+. (Join-Path $PSScriptRoot 'Test-FreshSignIn.ps1')
