@@ -1,5 +1,36 @@
 # VM installer and manual runner verification
 
+## r16 verification — 2026-12-19
+
+The current candidate is `WindowManager-VM-acceptance-2026-12-19-r16.zip`,
+assembled from successful [release run 50484558039](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50484558039)
+(`release-0.1.0-ci.95`). [bootstrap-build.json](bootstrap-build.json) records
+the bundle and inner application hashes, the CI merge commit and source head.
+
+`tools/tests/Test-AcceptanceScripts.ps1` passed with this real bundle on
+Windows PowerShell **5.1.26100.10068** and PowerShell **7.7.0**. Both exercised
+drive-root extraction, repeat IEX installation, corrupt-download rejection,
+preservation of unrelated folders, detection of modified installed files,
+status/CSV collection, snapshot guards and evidence ZIP contents. Process
+launches and shell registration were mocked. The Windows PowerShell run also
+reproduced the original drive-root error with the old call restored in memory.
+`tools/tests/Test-AcceptanceAuto.ps1` passed in both shells.
+
+From a matching checkout and a downloaded r16 bundle:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\tests\Test-AcceptanceScripts.ps1 -BundlePath C:\Downloads\WindowManager-VM-acceptance-2026-12-19-r16.zip
+pwsh -NoProfile -File tools\tests\Test-AcceptanceScripts.ps1 -BundlePath C:\Downloads\WindowManager-VM-acceptance-2026-12-19-r16.zip
+```
+
+The release solution built with no warnings or errors; all 493 Core tests
+passed locally. These checks do not establish native VM acceptance. Use
+[VM-START-HERE.md](VM-START-HERE.md) for the actual guest run and
+[PERFORMANCE-2026-12-19.md](PERFORMANCE-2026-12-19.md) for the remaining
+heartbeat, DWM and rendering checks.
+
+## Historical r2 verification — 2026-11-05
+
 The original bootstrap failed in Windows PowerShell 5.1 at the default install
 location. `New-Item -ItemType Directory -Path 'C:\' -Force` produced:
 
