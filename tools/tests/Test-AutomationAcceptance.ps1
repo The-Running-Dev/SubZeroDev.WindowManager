@@ -10,7 +10,7 @@ $options = @{ OutputDirectory = $stage }
 if ($BundlePath) { $options.BundlePath = $BundlePath }
 $scenarioPath = & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') @options
 $scenario = Get-Content -LiteralPath $scenarioPath -Raw | ConvertFrom-Json
-if (($scenario.Steps.Id -join ',') -ne 'notification-trust,coexistence,replacement,restored,signin-prepare,signin-settings,signin-settings-restored,signin-command,signin-budget,signin-missing,signin-shift,signin-final' -or
+if (($scenario.Steps.Id -join ',') -ne 'notification-trust,coexistence,replacement,restored,signin-prepare,signin-settings,signin-settings-restored,signin-command,signin-budget,signin-missing,signin-shift,signin-final,power-lock,power-signout,power-restart,power-shutdown,power-final' -or
     $scenario.Steps[0].Account -ne 'Administrator' -or $scenario.Steps[0].Integrity -ne 'Elevated' -or
     -not $scenario.Steps[2].FreshSignIn -or -not $scenario.Steps[3].FreshSignIn -or
     $scenario.Steps[2].ShellProcess -ne 'SubZeroDev.WindowManager.exe') { throw 'Incorrect sign-in scenario.' }
@@ -19,6 +19,10 @@ if ($fresh.Count -ne 8 -or @($fresh | Where-Object Script -ne 'tools/automation/
     @($fresh | Where-Object { $_.Id -ne 'signin-prepare' -and -not $_.FreshSignIn }).Count -or
     -not ($fresh | Where-Object Id -eq 'signin-shift').HoldShiftAtSignIn -or
     -not (Test-Path -LiteralPath (Join-Path $stage 'tools/automation/fresh-signin.ps1'))) { throw 'Fresh sign-in qualification was not staged completely.' }
+$power = @($scenario.Steps | Where-Object Id -like 'power-*')
+if ($power.Count -ne 5 -or @($power | Where-Object { -not $_.FreshSignIn -or $_.Script -ne 'tools/automation/power.ps1' }).Count -or
+    (($power | Where-Object Id -in 'power-signout','power-restart','power-shutdown').SessionEnd -join ',') -ne 'SignOut,Restart,Shutdown' -or
+    -not (Test-Path -LiteralPath (Join-Path $stage 'tools/automation/power.ps1'))) { throw 'Native power qualification was not staged completely.' }
 foreach ($package in $scenario.Packages.PSObject.Properties) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $package.Value) -PathType Leaf)) { throw "Missing package $($package.Name)." }
 }

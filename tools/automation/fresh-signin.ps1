@@ -28,4 +28,4 @@ try {
 . (Join-Path $install 'scenario-suite/summary.ps1')
 # Final adjudication happens after every independent VM stage has run. Earlier
 # failures remain Fail in the observations and still fail the workflow.
-Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $Context.Step.Id -RequireSuccess:($Context.Step.Id -eq 'signin-final')
+Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $Context.Step.Id

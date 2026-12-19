@@ -44,6 +44,7 @@ Copy-Item -LiteralPath (Join-Path $root 'windows-vm.json') -Destination (Join-Pa
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/windowmanager.ps1') -Destination (Join-Path $output 'tools/automation/windowmanager.ps1')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/notification-trust.ps1') -Destination (Join-Path $output 'tools/automation/notification-trust.ps1')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/fresh-signin.ps1') -Destination (Join-Path $output 'tools/automation/fresh-signin.ps1')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/power.ps1') -Destination (Join-Path $output 'tools/automation/power.ps1')
 # Stage the suite from the same immutable checkout as the scenario. Product binaries
 # remain pinned to the verified release; a harness correction need not rebuild them.
 $suite = Join-Path $output 'artifacts/suite'

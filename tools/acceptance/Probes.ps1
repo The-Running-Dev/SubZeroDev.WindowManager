@@ -467,6 +467,17 @@ function Invoke-ProbeReplacementState {
     $shot = Save-Screen 'replacement-launcher'
     Add-Observation $gate 'windows-key-opens-launcher' $(if ($launcher) { 'Pass' } else { 'Fail' }) $(if ($launcher) { 'a lone real Windows key press opened a host popup' } else { 'no host popup after a lone Windows key press (the Start menu should stay closed)' }) @($shot)
     Close-OpenPopups
+    Send-Chord @('CTRL') 'ESC'
+    $controlLauncher=Wait-PopupOpen 5000
+    Add-Observation $gate 'ctrl-escape-opens-launcher' $(if($controlLauncher){'Pass'}else{'Fail'}) 'Real Ctrl+Esc must open the replacement launcher.' @((Save-Screen 'replacement-ctrl-escape'))
+    Close-OpenPopups
+    $minimizeFixture=Start-FixtureWindow 'WM-ACC-WIN-M' 'LightGreen' 180 140
+    try {
+        if (-not (Set-ForegroundByClick $minimizeFixture)) {throw 'Win+M fixture could not take foreground.'}
+        Send-Chord @('WIN') 'M'
+        $minimized=[bool](Wait-Until -TimeoutMs 5000 -Condition { (Get-WindowByHandle $minimizeFixture.Handle).Minimized })
+        Add-Observation $gate 'win-m-minimizes-window' $(if($minimized){'Pass'}else{'Fail'}) 'Real Win+M must minimize the visible foreground fixture.' @((Save-Screen 'replacement-win-m'))
+    } finally { Stop-Fixtures }
     $since = if ($LogonUtc -and $LogonUtc -ne [datetime]::MinValue) { [DateTimeOffset]$LogonUtc } else { [DateTimeOffset]$guardian[0].StartTime.ToUniversalTime() }
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-since-sign-in' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 8 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
