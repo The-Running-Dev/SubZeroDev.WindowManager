@@ -58,6 +58,7 @@ $modules = Join-Path $PSScriptRoot 'acceptance'
 . (Join-Path $modules 'Common.ps1')
 . (Join-Path $modules 'Probes.ps1')
 . (Join-Path $modules 'Extended.ps1')
+. (Join-Path $modules 'Notifications.ps1')
 
 # ---------------------------------------------------------------- state and helpers
 
@@ -129,6 +130,7 @@ function Invoke-CoexistenceStage {
     $all = -not $Selected -or $Selected.Count -eq 0
     function Want([string] $Name) { return ($all -or ($Selected -contains $Name)) }
     $null = Initialize-Acceptance -Install $install -Results $results -Stage $(if ($all) { 'coexistence' } else { 'adhoc' })
+    if ($all) { Invoke-Probe 'S24.9' { Invoke-ProbeNotificationSetup } }
     if ($all -or (Want 'Coexistence') -or -not (Get-HostProcessIds).Count) {
         Invoke-Probe 'Coexistence' { [void](Invoke-ProbeCoexistence) }
     }
@@ -207,6 +209,7 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S31' { Invoke-ProbeAltTab }
             Invoke-Probe 'S31' { Invoke-ProbeSwitcherFallback }
             Invoke-Probe 'S26.9' { Invoke-ProbeOtherDesktop }
+            Invoke-Probe 'S24.1' { Invoke-ProbeNativeNotifications }
             $tracePath = [string]$State.taskbarTrace
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }
             Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop }

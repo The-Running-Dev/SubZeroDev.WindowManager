@@ -150,6 +150,8 @@ param(
                 Copy-Item -LiteralPath $autoModules -Destination (Join-Path $stage 'acceptance') -Recurse
                 $taskbarProbe = Join-Path $expanded 'tools\TaskbarProbe.exe'
                 if (Test-Path -LiteralPath $taskbarProbe -PathType Leaf) { Copy-Item -LiteralPath $taskbarProbe -Destination (Join-Path $stage 'TaskbarProbe.exe') }
+                $notificationFixture = Join-Path $expanded 'tools\notification-fixture'
+                if (Test-Path -LiteralPath $notificationFixture) { Copy-Item -LiteralPath $notificationFixture -Destination (Join-Path $stage 'notification-fixture') -Recurse }
             }
             $autoLine = if ($hasAuto) { "Auto:   powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$destinationFull\Invoke-AcceptanceAuto.ps1`" -ConfirmDisposableVm`n        (scripted run; sends real keys and mouse input, so leave the VM alone while it runs)`n" } else { '' }
             $quickStart = @"
@@ -170,7 +172,9 @@ After reading the guide, guest-only registration commands are:
   & '$destinationFull\SubZeroDev.WindowManager.exe' --shell off
 Sign out/in only when that test is prepared. Restore the VM snapshot if needed.
 
-No compiler, Spy++ or notification certificate is installed. Native acceptance
+No compiler or Spy++ is installed. The bundle includes a public test certificate;
+the disposable-VM automation imports it before registering notification fixtures.
+Native acceptance
 and physical device checks remain open.
 The bootstrap does not stop Explorer, change the sign-in shell or reboot.
 The runner opens the checklist, records observations, controls guest shell

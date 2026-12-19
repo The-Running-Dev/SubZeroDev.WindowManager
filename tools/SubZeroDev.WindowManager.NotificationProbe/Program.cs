@@ -8,6 +8,14 @@ using Windows.UI.Notifications.Management;
 // Prints counts only, never the content of the user's notifications.
 // Also kept next to the exe, for a run activated through the package, whose console closes when it ends.
 var log = Path.Combine(AppContext.BaseDirectory, "probe-output.txt");
+var acceptance = args.Contains("--acceptance-hold");
+var accessOnly = args.Contains("--access-only");
+var running = Path.Combine(AppContext.BaseDirectory, "acceptance-running.txt");
+if (!acceptance && !accessOnly && File.Exists(running))
+{
+    File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "acceptance-activation.txt"), $"{DateTime.UtcNow:o}\n");
+    return;
+}
 File.WriteAllText(log, "");
 void Report(string key, object? value)
 {
@@ -54,6 +62,13 @@ if (access != UserNotificationListenerAccessStatus.Allowed)
     }
 }
 
+if (accessOnly)
+{
+    Report("accessAfter", listener.GetAccessStatus());
+    Environment.ExitCode = listener.GetAccessStatus() == UserNotificationListenerAccessStatus.Allowed ? 0 : 1;
+    return;
+}
+
 try
 {
     listener.NotificationChanged += (_, _) => { };
@@ -94,6 +109,14 @@ try
     toast.Tag = "probe";
     manager.Show(toast);
     Report("ownShown", toast.Id != 0);
+    if (acceptance)
+    {
+        // A real producer remains alive while the shell reads and activates its notification.
+        File.WriteAllText(running, marker);
+        Report("acceptanceMarker", marker);
+        try { await Task.Delay(TimeSpan.FromMinutes(4)); }
+        finally { File.Delete(running); }
+    }
 
     UserNotification? seen = null;
     var clock = Stopwatch.StartNew();

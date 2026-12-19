@@ -8,6 +8,14 @@
   },
   "Steps": [
     {
+      "Id": "notification-trust",
+      "Account": "Administrator",
+      "Integrity": "Elevated",
+      "Action": "Script",
+      "Script": "tools/automation/notification-trust.ps1",
+      "TimeoutSeconds": 600
+    },
+    {
       "Id": "coexistence",
       "Account": "Standard",
       "Action": "Script",

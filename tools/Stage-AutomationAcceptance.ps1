@@ -42,6 +42,7 @@ if ($actual -ne $pin.sha256 -or (Get-Item -LiteralPath $target).Length -ne $pin.
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-AcceptanceVM.ps1') -Destination (Join-Path $output 'artifacts/Start-AcceptanceVM.ps1')
 Copy-Item -LiteralPath (Join-Path $root 'windows-vm.json') -Destination (Join-Path $output 'windows-vm.json')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/windowmanager.ps1') -Destination (Join-Path $output 'tools/automation/windowmanager.ps1')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/notification-trust.ps1') -Destination (Join-Path $output 'tools/automation/notification-trust.ps1')
 # Stage the suite from the same immutable checkout as the scenario. Product binaries
 # remain pinned to the verified release; a harness correction need not rebuild them.
 $suite = Join-Path $output 'artifacts/suite'

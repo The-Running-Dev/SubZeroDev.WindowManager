@@ -1,0 +1,82 @@
+# Test identities and consent are set up outside the product, only in the disposable guest.
+function Grant-AcceptanceNotificationAccess {
+    param([string]$Directory, [string]$FamilyPrefix)
+    $exe = Join-Path $Directory 'SubZeroDev.WindowManager.NotificationProbe.exe'
+    $process = Start-Process -FilePath $exe -WorkingDirectory $Directory -ArgumentList '--access-only' -PassThru
+    [void]$script:Acc.Fixtures.Add($process)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 135) {
+        foreach ($window in @(Get-TopWindows)) {
+            $allow = Find-UiaItem -Handle $window.Handle -NameLike 'Allow'
+            if ($allow -and $allow.Type -eq 'Button') {
+                $point = Get-Center $allow
+                Click-At -X $point.X -Y $point.Y
+                break
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    $log = Join-Path $Directory 'probe-output.txt'
+    $saved = Join-Path $script:Acc.Results ($FamilyPrefix + '-notification-access.txt')
+    if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination $saved -Force }
+    $text = if (Test-Path -LiteralPath $saved) { [IO.File]::ReadAllText($saved) } else { '' }
+    if (-not $process.HasExited -or $process.ExitCode -ne 0 -or $text -notmatch 'accessAfter: Allowed' -or $text -notmatch ('packageIdentity: ' + [regex]::Escape($FamilyPrefix) + '_')) {
+        throw "Notification consent/identity failed for $FamilyPrefix. See $saved."
+    }
+    Add-Observation 'S24.9' ($FamilyPrefix + '-real-consent') Pass 'Registered test identity; Windows consent was granted through its real dialog, and the listener reported Allowed.' @($saved)
+}
+
+function Invoke-ProbeNotificationSetup {
+    $fixture = Join-Path $script:Acc.Install 'notification-fixture'
+    if (-not (Test-Path -LiteralPath (Join-Path $fixture 'worker.msix'))) { throw 'The signed notification fixture is missing from this bundle.' }
+    Stop-WindowManager
+    $worker = Get-ChildItem -LiteralPath $script:Acc.Install -Recurse -File -Filter 'SubZeroDev.WindowManager.Plugins.Notifications.exe' | Select-Object -First 1
+    if (-not $worker) { throw 'The production notifications worker is missing.' }
+    $helper = Join-Path $worker.Directory.FullName 'acceptance-access'
+    [IO.Directory]::CreateDirectory($helper) | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $fixture 'probe') -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $helper -Recurse -Force }
+    Add-AppxPackage -Path (Join-Path $fixture 'worker.msix') -ExternalLocation $worker.Directory.FullName
+    Add-AppxPackage -Path (Join-Path $fixture 'probe.msix') -ExternalLocation (Join-Path $fixture 'probe')
+    Grant-AcceptanceNotificationAccess -Directory $helper -FamilyPrefix 'SubZeroDev.WindowManager.Notifications'
+    Grant-AcceptanceNotificationAccess -Directory (Join-Path $fixture 'probe') -FamilyPrefix 'SubZeroDev.WindowManager.NotificationProbe'
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+    $value = Get-ItemPropertyValue -Path $key -Name ToastEnabled -ErrorAction SilentlyContinue
+    if ($null -ne $value -and $value -eq 0) { throw 'Windows notifications are switched off in this fixture.' }
+    Add-Observation 'S24.9' 'windows-notifications-switch' Pass 'Windows notification switch is enabled (or uses its enabled default); test trust and access were prepared outside the product.'
+}
+
+function Invoke-ProbeNativeNotifications {
+    $probe = Join-Path $script:Acc.Install 'notification-fixture\probe'
+    $exe = Join-Path $probe 'SubZeroDev.WindowManager.NotificationProbe.exe'
+    $activation = Join-Path $probe 'acceptance-activation.txt'
+    Remove-Item -LiteralPath $activation -Force -ErrorAction SilentlyContinue
+    $process = Start-Process -FilePath $exe -WorkingDirectory $probe -ArgumentList '--visible --acceptance-hold' -PassThru
+    [void]$script:Acc.Fixtures.Add($process)
+    $shown = Wait-Until -TimeoutMs 25000 -Condition {
+        $file = Join-Path $probe 'probe-output.txt'
+        (Test-Path -LiteralPath $file) -and ([IO.File]::ReadAllText($file) -match 'acceptanceMarker: [a-f0-9]{32}')
+    }
+    if (-not $shown) { throw 'The native notification producer did not publish its synthetic marker.' }
+    $log = [IO.File]::ReadAllText((Join-Path $probe 'probe-output.txt'))
+    if ($log -notmatch 'ownShown: True') { throw 'The native producer did not show a real notification.' }
+    $marker = [regex]::Match($log, 'acceptanceMarker: ([a-f0-9]{32})').Groups[1].Value
+    $shot = Save-Screen 'native-notification-raised'
+    $windows = Save-WindowDump 'native-notification-raised'
+    Send-Chord 'WIN' 'N'
+    $popup = Wait-PopupOpen 8000
+    if (-not $popup) { throw 'The notification centre did not open with Win+N.' }
+    $seen = Wait-Until -TimeoutMs 90000 -PollMs 1000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $marker }
+    $dump = Save-UiaDump $popup.Handle 'native-notification-centre'
+    $centre = Save-Screen 'native-notification-centre'
+    $explorerFree = -not (Get-Process explorer -ErrorAction SilentlyContinue)
+    Add-Observation 'S24.1' 'explorer-free-native-history' $(if ($seen -and $explorerFree) { 'Pass' } else { 'Fail' }) "Real Windows producer marker read by the production worker under its normal suspended/job launch; marker visible=$([bool]$seen); Explorer absent=$explorerFree." @($shot,$windows,$dump,$centre)
+    if (-not $seen) { throw 'The production worker did not expose the real Windows notification in its centre.' }
+    $open = Find-UiaItem -Handle $popup.Handle -NameLike 'Open the application'
+    if (-not $open) { throw 'The real notification entry has no Open the application control.' }
+    $point = Get-Center $open
+    Click-At -X $point.X -Y $point.Y
+    $activated = Wait-Until -TimeoutMs 20000 -Condition { (Test-Path -LiteralPath $activation) -and (Get-Item -LiteralPath $activation).Length -gt 0 }
+    if ($activated) { Copy-Item -LiteralPath $activation -Destination (Join-Path $script:Acc.Results 'notification-aumid-activation.txt') -Force }
+    Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.'
+    Copy-Item -LiteralPath (Join-Path $probe 'probe-output.txt') -Destination (Join-Path $script:Acc.Results 'notification-producer.txt') -Force
+}

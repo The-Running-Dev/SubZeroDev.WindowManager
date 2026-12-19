@@ -9,7 +9,7 @@ $tools = Join-Path $repo 'tools'
 $modules = Join-Path $tools 'acceptance'
 $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
-    (Join-Path $modules 'Extended.ps1'),
+    (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -74,6 +74,44 @@ Pass 'every command the scripts call is defined in them or installed.'
 # input or host is involved, and an existing layout must survive byte for byte.
 . (Join-Path $modules 'Extended.ps1')
 . (Join-Path $modules 'Logic.ps1')
+$script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+# Exercise the measurement entry point with controlled process counters. In
+# particular, extra vCPUs must never turn a busy notification worker into a pass.
+& {
+    $script:idleCall = 0
+    $script:idleMode = 'Quiet'
+    $script:idleRecords = New-Object Collections.Generic.List[object]
+    $idleRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-idle-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($idleRoot) | Out-Null
+    $script:Acc = [pscustomobject]@{ Results=$idleRoot; Stage='unit' }
+    function Close-OpenPopups { }
+    function Stop-Fixtures { }
+    function Move-MouseTo { param($X,$Y) }
+    function Start-Sleep { param($Seconds) }
+    function Get-Process {
+        $script:idleCall++
+        $pidValue = if ($script:idleMode -eq 'Restarted') { $script:idleCall } else { 42 }
+        $cpu = if ($script:idleMode -eq 'Busy') { 100.0 * $script:idleCall } else { 0.0 }
+        $name = if ($script:idleMode -eq 'Missing') { 'SubZeroDev.WindowManager.Host.App' } else { 'SubZeroDev.WindowManager.Plugins.Notifications' }
+        [pscustomobject]@{ Id=$pidValue; ProcessName=$name; TotalProcessorTime=[TimeSpan]::FromSeconds($cpu) }
+    }
+    function Add-Observation {
+        param($Gate,$Check,$Verdict,$Detail,$Evidence)
+        $script:idleRecords.Add([pscustomobject]@{ Verdict=$Verdict; Detail=$Detail })
+    }
+    try {
+        foreach ($mode in 'Quiet','Busy','Missing','Restarted') {
+            $script:idleMode = $mode
+            $script:idleCall = 0
+            $script:idleRecords.Clear()
+            Invoke-ProbeIdleCpu
+            Assert-Equal $script:idleRecords.Count 3 'three consecutive idle windows'
+            $expected = if ($mode -eq 'Quiet') { 'Pass' } else { 'Fail' }
+            foreach ($record in $script:idleRecords) { Assert-Equal $record.Verdict $expected ('idle ' + $mode) }
+        }
+    } finally { Remove-Item -LiteralPath $idleRoot -Recurse -Force }
+}
+Pass 'idle measurement rejects a busy, missing or restarted notification worker without vCPU normalization.'
 $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-layout-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'layouts')) | Out-Null
 [IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'results')) | Out-Null

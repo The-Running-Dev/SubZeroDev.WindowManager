@@ -10,9 +10,10 @@ $options = @{ OutputDirectory = $stage }
 if ($BundlePath) { $options.BundlePath = $BundlePath }
 $scenarioPath = & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') @options
 $scenario = Get-Content -LiteralPath $scenarioPath -Raw | ConvertFrom-Json
-if (($scenario.Steps.Id -join ',') -ne 'coexistence,replacement,restored' -or
-    -not $scenario.Steps[1].FreshSignIn -or -not $scenario.Steps[2].FreshSignIn -or
-    $scenario.Steps[1].ShellProcess -ne 'SubZeroDev.WindowManager.exe') { throw 'Incorrect sign-in scenario.' }
+if (($scenario.Steps.Id -join ',') -ne 'notification-trust,coexistence,replacement,restored' -or
+    $scenario.Steps[0].Account -ne 'Administrator' -or $scenario.Steps[0].Integrity -ne 'Elevated' -or
+    -not $scenario.Steps[2].FreshSignIn -or -not $scenario.Steps[3].FreshSignIn -or
+    $scenario.Steps[2].ShellProcess -ne 'SubZeroDev.WindowManager.exe') { throw 'Incorrect sign-in scenario.' }
 foreach ($package in $scenario.Packages.PSObject.Properties) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $package.Value) -PathType Leaf)) { throw "Missing package $($package.Name)." }
 }

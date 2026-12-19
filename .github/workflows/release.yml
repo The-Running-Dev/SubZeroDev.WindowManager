@@ -19,6 +19,8 @@ on:
       - 'tools/Invoke-AcceptanceAuto.ps1'
       - 'tools/acceptance/**'
       - 'tools/TaskbarProbe/**'
+      - 'tools/Build-AcceptanceFixtures.ps1'
+      - 'tools/SubZeroDev.WindowManager.NotificationProbe/**'
       - 'tools/tests/Test-AcceptanceScripts.ps1'
       - 'tools/tests/Test-AcceptanceAuto.ps1'
       - '.github/workflows/release.yml'
@@ -145,6 +147,9 @@ jobs:
           & artifacts/taskbar-probe/TaskbarProbe.exe
           if ($LASTEXITCODE -ne 2) { throw 'Expected the safe usage-only path to exit 2.' }
           exit 0
+      - name: Build signed disposable-VM notification fixtures
+        shell: pwsh
+        run: ./tools/Build-AcceptanceFixtures.ps1 -OutputDirectory artifacts/notification-fixture
       - name: Keep the build
         uses: actions/upload-artifact@v4
         with:
@@ -164,6 +169,9 @@ jobs:
             tools/Invoke-AcceptanceAuto.ps1
             tools/acceptance/**
             artifacts/taskbar-probe/TaskbarProbe.exe
+            artifacts/notification-fixture/acceptance.cer
+            artifacts/notification-fixture/*.msix
+            artifacts/notification-fixture/probe/**
       - name: Publish the GitHub release
         if: github.ref_type == 'tag'
         env:

@@ -83,19 +83,34 @@ function Invoke-ProbeIdleCpu {
     Move-MouseTo 900 600
     Start-Sleep -Seconds 30
     $processes = @(Get-Process | Where-Object { $_.ProcessName -like 'SubZeroDev.WindowManager*' })
-    $before = @{}
-    foreach ($process in $processes) { $before[$process.Id] = $process.TotalProcessorTime.TotalSeconds }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    Start-Sleep -Seconds 60
-    $after = @(Get-Process | Where-Object { $_.ProcessName -like 'SubZeroDev.WindowManager*' })
-    $changed = @($after | Where-Object { -not $before.ContainsKey($_.Id) }).Count -or $after.Count -ne $before.Count
-    $seconds = 0.0
-    foreach ($process in $after) { if ($before.ContainsKey($process.Id)) { $seconds += $process.TotalProcessorTime.TotalSeconds - $before[$process.Id] } }
-    $percent = 100.0 * $seconds / ($clock.Elapsed.TotalSeconds * [Environment]::ProcessorCount)
-    $sample = @{ logicalProcessors = [Environment]::ProcessorCount; durationSeconds = $clock.Elapsed.TotalSeconds; cpuSeconds = $seconds; percent = $percent; processIds = @($after.Id); processSetChanged = [bool]$changed }
+    $samples = @()
+    for ($index = 1; $index -le 3; $index++) {
+        $before = @{}
+        foreach ($process in $processes) { $before[$process.Id] = $process.TotalProcessorTime.TotalSeconds }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Start-Sleep -Seconds 10
+        $after = @(Get-Process | Where-Object { $_.ProcessName -like 'SubZeroDev.WindowManager*' })
+        $duration = $clock.Elapsed.TotalSeconds
+        $changed = @($after | Where-Object { -not $before.ContainsKey($_.Id) }).Count -or $after.Count -ne $before.Count
+        $workers = @($after | Where-Object ProcessName -eq 'SubZeroDev.WindowManager.Plugins.Notifications')
+        $seconds = 0.0
+        $workerSeconds = 0.0
+        foreach ($process in $after) {
+            if ($before.ContainsKey($process.Id)) {
+                $delta = $process.TotalProcessorTime.TotalSeconds - $before[$process.Id]
+                $seconds += $delta
+                if ($workers.Id -contains $process.Id) { $workerSeconds += $delta }
+            }
+        }
+        # The S24.8 contract is percent of ONE CORE, regardless of VM vCPU count.
+        $percent = 100.0 * $workerSeconds / $duration
+        $samples += @{ window=$index; durationSeconds=$duration; workerCpuSeconds=$workerSeconds; workerOneCorePercent=$percent; totalOneCorePercent=(100.0 * $seconds / $duration); processIds=@($after.Id); processSetChanged=[bool]$changed }
+        Add-Observation 'S24.8' ('notification-idle-one-core-' + $index) $(if (-not $changed -and $workers.Count -eq 1 -and $percent -lt 2.0) { 'Pass' } else { 'Fail' }) ('Notification worker: {0:N3}% of one core over {1:N1}s; workers={2}; process set changed={3}; strict <2% limit.' -f $percent, $duration, $workers.Count, $changed)
+        $processes = $after
+    }
+    $sample = @{ logicalProcessors=[Environment]::ProcessorCount; samples=$samples }
     $file = Join-Path $script:Acc.Results ('idle-cpu-' + $script:Acc.Stage + '.json')
-    [IO.File]::WriteAllText($file, ($sample | ConvertTo-Json), $script:AccUtf8)
-    Add-Observation 'S24.8' 'idle-cpu-under-two-percent' $(if (-not $changed -and $percent -lt 2.0) { 'Pass' } else { 'Fail' }) ('All WindowManager processes: {0:N3}% across {1} logical processors for {2:N1}s; process set changed={3}; unchanged 2% limit.' -f $percent, [Environment]::ProcessorCount, $clock.Elapsed.TotalSeconds, $changed) @($file)
+    [IO.File]::WriteAllText($file, ($sample | ConvertTo-Json -Depth 5), $script:AccUtf8)
 }
 
 function Open-AcceptanceOverview {
