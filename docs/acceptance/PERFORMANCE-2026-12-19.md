@@ -16,29 +16,29 @@ C7 now records both diagnostic-on and snapshot-paused idle CPU in the same host,
 
 Hidden native-window coverage rejects a child label while accepting its top-level parent and an owned popup. Restoring the previous admission check makes that test fail. Deterministic heartbeat tests cover the normal silence deadline, a 35-second scheduler pause with an outstanding request, successful replies and failed retries. Restoring the pause's request-marker reset makes the pause test fail. Full Core tests and CI results belong in the pull request; no interactive acceptance test runs on the development desktop.
 
-## Run r16 inside the disposable VM
+## Run r17 inside the disposable VM
 
 Use the VM console, install its graphics integration tools and take a snapshot. In **64-bit Windows PowerShell**, install into a fresh folder (an older r15 receipt cannot be reused):
 
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-19-r16/tools/Start-AcceptanceVM.ps1'
-& ([scriptblock]::Create($setup)) -InstallDirectory 'C:\WindowManager-r16' -NoLaunch
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r16\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm
+$setup = irm 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-19-r17/tools/Start-AcceptanceVM.ps1'
+& ([scriptblock]::Create($setup)) -InstallDirectory 'C:\WindowManager-r17' -NoLaunch
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm
 ```
 
 For the full replacement-shell run, take another snapshot and open **PowerShell as administrator** in the VM:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r16\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -AllowSignOut
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -AllowSignOut
 ```
 
-Leave the console alone while probes send input. Sign back into the same test account at both sign-outs; the scheduled task resumes the run and restores Explorer. Do not start a second run while one is awaiting sign-in. Results and the evidence ZIP are under `C:\WindowManager-r16\acceptance-results`. Check `auto-report.md`, Alt+Tab/hover screenshots, and the included host log for `ThumbnailUnavailable` and `HeartbeatSchedulerDelayed`. Any new scheduler warning includes its diagnostic counters. A new DWM rejection must retain its full source/destination description. An inconclusive gate still needs a person; a successful script exit is not acceptance of those gates.
+Leave the console alone while probes send input. Sign back into the same test account at both sign-outs; the scheduled task resumes the run and restores Explorer. Do not start a second run while one is awaiting sign-in. Results and the evidence ZIP are under `C:\WindowManager-r17\acceptance-results`. Check `auto-report.md`, Alt+Tab/hover screenshots, and the included host log for `ThumbnailUnavailable` and `HeartbeatSchedulerDelayed`. Any new scheduler warning includes its diagnostic counters. A new DWM rejection must retain its full source/destination description. An inconclusive gate still needs a person; a successful script exit is not acceptance of those gates.
 
 Recovery from an elevated VM PowerShell:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r16\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -Abort
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r17\Invoke-AcceptanceAuto.ps1 -ConfirmDisposableVm -Abort
 ```
 
 If the guest cannot open a terminal, restore the hypervisor snapshot. Hardware radio/DDC/CI/panel checks and the week of daily use remain outside this VM run. No SDK, Git or Codex is needed inside the VM.
