@@ -13,9 +13,9 @@ gh run watch RUN_ID --repo The-Running-Dev/SubZeroDev.Automation.Acceptance --ex
 gh run download RUN_ID --repo The-Running-Dev/SubZeroDev.Automation.Acceptance --pattern 'vm-evidence-*' --dir artifacts/vm-evidence-RUN_ID
 ```
 
-The shared runner restores the checkpoint (discarding guest changes), installs as the standard user, runs coexistence, boots and signs in under WindowManager, runs replacement checks, restores Explorer, then boots and signs in again to check recovery. `-ExternalSignIn` leaves both sign-ins to the host; the guest creates no resume task, receives no credential from the app hook, and needs no SDK, Git or Codex. Do not use this fixture for a concurrent manual session.
+The shared runner restores the checkpoint (discarding guest changes), installs as the standard user, runs coexistence, boots and signs in under WindowManager, runs replacement checks, and restores Explorer. Eight further stages exercise fresh sign-in after the Settings shell toggle, restore-Explorer command, exhausted restart budget, missing host and held Shift, then verify the final Explorer session. `-ExternalSignIn` leaves sign-in to the host; the guest creates no resume task, receives no credential from the app hook, and needs no SDK, Git or Codex. Do not use this fixture for a concurrent manual session.
 
-Each step collects its script logs, screenshots, observations and host log. `acceptance-summary.json` lists failed and inconclusive checks explicitly. Failed checks fail the final step after recovery, while inconclusive checks retain `NeedsManualReview`. A successful workflow is evidence of completed orchestration, not proof that every native gate passed. Physical hardware and visual judgement remain separate.
+Each step collects its script logs, screenshots, observations and host log. `acceptance-summary.json` lists failed and inconclusive checks explicitly. Probe failures remain recorded while independent fresh-sign-in stages run; the final stage fails if any recorded check failed. A stage that cannot safely complete still stops the scenario. Inconclusive checks retain `NeedsManualReview`. A successful workflow is evidence of completed orchestration, not proof that every native gate passed. Physical hardware and visual judgement remain separate.
 
 For a local Hyper-V host with SubZeroDev.Automation checked out:
 
