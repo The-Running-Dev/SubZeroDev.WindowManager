@@ -22,7 +22,8 @@ try {
         $name = 'WindowManager-notification-baseline-' + [guid]::NewGuid().ToString('N')
         $folder = [IO.Directory]::CreateDirectory((Join-Path $env:ProgramData $name)).FullName
         $acl = Get-Acl -LiteralPath $folder
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,'Modify','ContainerInherit,ObjectInherit','None','Allow')
+        $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new($identity,'Modify','ContainerInherit,ObjectInherit','None','Allow')
         $acl.AddAccessRule($rule)
         Set-Acl -LiteralPath $folder -AclObject $acl
         $guest = Join-Path $folder 'baseline.ps1'
