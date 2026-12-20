@@ -1,5 +1,7 @@
 # Heartbeat, DWM and 300-window performance investigation
 
+Current qualification and bundle provenance are in the [native VM ledger](NATIVE-VM-2026-12-20.md). The dated runs and r17 instructions below are retained investigation history; use [VM-START-HERE](VM-START-HERE.md) for the current candidate.
+
 The native r16 run completed: 50 Pass, 0 Fail, 9 Inconclusive and 9 Skipped. It recorded no heartbeat scheduler-delay warnings or DWM thumbnail refusals. [The r16 evidence assessment](R16-RESULTS-2026-12-19.md) separates those results from the remaining visual, badge and hardware acceptance gates. The next candidate must rerun the corrected paint and badge checks; a green orchestration run alone does not close acceptance. The current downloadable candidate's exact build commit, workflow run and SHA-256 are recorded in [bootstrap-build.json](bootstrap-build.json).
 
 ## Evidence and fixes
@@ -67,3 +69,20 @@ The same CI run passes the existing budgets: startup median 879 ms / 2400 ms bud
 | Tracking-only 300-window host idle, one core | 2.76% | 3.05% | 6.5% |
 
 The three C7 samples draw all 300 buttons. Median draw time is 677.58 ms (max 775.31), host private memory 87.07 MB (max 89.13), and snapshot-paused idle 1.46% of one core (max 1.77). With diagnostics active the median is 24.23% (max 25.61). This remains an experimental comparison with no new threshold; it does not qualify performance on the intended physical machine. All nine isolated fake-provider notification idle intervals pass, ranging from 0.156% to 1.250% of one core. Native notification history, activation and real-provider measurements require the separate VM evidence.
+
+## r29 worker-startup starvation correction
+
+The corrective r28 native log records three genuine startup scheduler delays of 5,140–6,156 ms. The host had fifteen busy pool threads, fourteen to sixteen pending work items and no recorded GC pause. Worker stderr uses synchronous anonymous pipes. Calling `StreamReader.ReadLineAsync` on these streams falls back to blocking pool work: every quiet worker can occupy a pool thread needed by heartbeats and RPC.
+
+`WorkerStandardErrorPump` drains each stderr stream on a dedicated long-running reader, preserving line logging, EOF/disposal and error handling. It does not raise pool minimums, extend heartbeat deadlines or suppress warnings. A regression using a synchronous blocking stream fails with the original async implementation and passes with the dedicated reader; all 502 Core tests pass.
+
+[Product-source CI 50580109175](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50580109175), source `f06882585b9b92773c5925b4ebe507db704cdb9c`, passes all six jobs. On its four-processor runner, three replacement-startup samples are 1,999, 2,883 and 1,906 ms against the unchanged 12,220 ms budget. This is a different hosted run, not a controlled before/after comparison. All three C7 samples draw 300 buttons; median/max snapshot-paused idle is 1.30%/1.46%, versus 24.48%/24.83% with snapshots active. Native scheduler and strict notification-idle qualification and the independent ten-sample CI result are tracked in the current ledger. No strip threshold has been introduced.
+
+
+## Current r29 native and ten-sample results
+
+The r29 native host log contains no heartbeat warnings, and the production notification history, activation and switch restoration checks pass. The third strict notification idle interval fails at 2.339229% of one core (0.234375 CPU seconds over 10.0193267 seconds). The limit remains below 2%; timing near the minute resync is a correlation, not an attribution. The r29 runner stopped after two stages with a missing-file exception; its replacement guest had completed, and later sign-in/power stages did not run. The shared runner now retains the exact failing stack and operation if this recurs.
+
+Ten-sample CI 50581418056 passed all six checks. Replacement startup median/max is 2,439/3,235 ms. The 300-button strip drew all buttons in all ten samples; paused idle median/max is 1.87%/2.71%, compared with 27.46%/32.69% with diagnostic snapshots active. Normal-host idle median/max is 6.20%/6.77%; the existing tolerance policy passed, which is not an all-samples-below-6.5% claim. Full measurements and provenance are in [the native ledger](NATIVE-VM-2026-12-20.md). A physical reference and strip threshold remain open.
+
+VM trace 50587686150 completed with the profiler runtime isolated from product processes. Its sampled-thread-time report is dominated by waits and does not establish a product CPU hot path. Instrumented CPU is not used to qualify the unprofiled gate. Earlier profiler setup failures and invalid samples remain recorded in the native ledger. No product CPU change is justified by those samples alone.
