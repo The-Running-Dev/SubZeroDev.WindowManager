@@ -28,18 +28,33 @@ function Find-NativeTrayIcon {
     param($Name)
     $script:iconLookups++
     if (-not (Test-Path -LiteralPath (Join-Path $script:fixtureFolder 'events.txt'))) { throw 'Icon queried before fixture readiness.' }
-    return [pscustomobject]@{Name=$Name}
+    return [pscustomobject]@{Name=$Name; X=$(if ($script:iconLookups -gt 1) { 100 } else { 20 })}
 }
 function Save-Screen { param($Name) return 'screen.png' }
-function Add-Observation { throw 'stop-after-native-add' }
+function Add-Observation { if ($script:mode -ne 'reflow') { throw 'stop-after-native-add' } }
+function Get-Center { param($Item) [pscustomobject]@{X=$Item.X;Y=5} }
+function Click-At {
+    param($X,$Y,[switch]$Right)
+    if ($Right) {
+        if ($X -ne 100) { throw 'Reused coordinates hit the neighbouring icon after panel reflow.' }
+        $script:rightClicked=$true
+    } elseif ($X -eq 150) { throw 'reflow-complete' }
+    else { [IO.File]::AppendAllText((Join-Path $script:fixtureFolder 'events.txt'),"click-Left`r`n") }
+}
+function Find-NativeTrayMenuEntry { param($ProcessId) [pscustomobject]@{X=150} }
 try {
-    foreach ($script:mode in @('delayed','timeout','exited')) {
+    foreach ($script:mode in @('delayed','timeout','exited','reflow')) {
         $script:Acc=@{Results=$root;Fixtures=(New-Object Collections.ArrayList)}
         $script:waits=New-Object Collections.ArrayList
-        $script:iconLookups=0
+        $script:iconLookups=0; $script:rightClicked=$false
         $failure=''
         try { Invoke-ProbeNativeTray } catch { $failure=$_.Exception.Message }
         switch ($script:mode) {
+            'reflow' {
+                if ($failure -ne 'reflow-complete' -or -not $script:rightClicked -or $script:iconLookups -ne 2) {
+                    throw "Each physical click must resolve the current icon position: $failure"
+                }
+            }
             'delayed' {
                 if ($failure -ne 'stop-after-native-add' -or ($script:waits -join ',') -ne '60000,15000' -or $script:iconLookups -ne 1) {
                     throw "Cold fixture startup must finish before the unchanged icon deadline: $failure; waits=$($script:waits -join ',')."

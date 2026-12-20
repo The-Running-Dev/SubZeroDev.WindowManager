@@ -279,6 +279,11 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
         Click-At $point.X $point.Y
         if (-not (Wait-Until -Condition { (Test-Path -LiteralPath $events) -and ([IO.File]::ReadAllText($events).Contains('click-Left')) })) { throw 'The native tray app did not receive the real left-click callback.' }
         Add-Observation 'S19.2' 'native-tray-left-click' Pass 'A physical pointer click on the panel reached the independent app callback.' @($events)
+        # A callback may add a task button and reflow the panel. Do not reuse
+        # the previous click's coordinates for another icon after that layout.
+        $item = Wait-Until -Condition { Find-NativeTrayIcon $name }
+        if (-not $item) { throw 'The native tray icon disappeared before its context-menu click.' }
+        $point = Get-Center $item
         Click-At $point.X $point.Y -Right
         $entry = Wait-Until -Condition { Find-NativeTrayMenuEntry -ProcessId $process.Id }
         if (-not $entry) {

@@ -158,7 +158,7 @@ public static partial class Program
             if (_replacement && attachIndex < 0)
             {
                 // Started by Windows as the shell: the escape hatch first, then make sure nothing else is the shell.
-                if (ShellStart.ShiftHeld(_hookDirectory))
+                if (await ShellStart.ShiftHeldAsync(_hookDirectory, Log))
                 {
                     Log("Shift is held; starting Explorer instead.");
                     await StartExplorerAsync();
