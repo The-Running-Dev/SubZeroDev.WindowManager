@@ -9,6 +9,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ((Get-VM -Name $VMName).State -ne 'Running') { throw 'The diagnostic VM must already be running.' }
+# The guest is deliberately offline. Download the profiler runtime on the host,
+# then transfer it over PowerShell Direct with the trace tool.
+$hostRuntime = Join-Path $TraceToolDirectory 'runtime'
+if (-not (Test-Path -LiteralPath (Join-Path $hostRuntime 'dotnet.exe'))) {
+    $installer = Join-Path $TraceToolDirectory 'dotnet-install.ps1'
+    Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installer
+    & $installer -Runtime dotnet -Channel 8.0 -Architecture x64 -InstallDir $hostRuntime -NoPath
+    if (-not (Test-Path -LiteralPath (Join-Path $hostRuntime 'dotnet.exe'))) { throw 'Profiler runtime installation failed on the host.' }
+}
 $session = New-PSSession -VMName $VMName -Credential $Credential
 try {
     $folder = Invoke-Command -Session $session -ArgumentList $StandardUser -ScriptBlock {
@@ -29,10 +38,8 @@ $install = Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance'
 foreach ($module in 'Common','Probes','Extended','Recovery','FreshSignIn') { . (Join-Path $install ('acceptance/' + $module + '.ps1')) }
 $null = Assert-DisposableVm -Acknowledged
 $script:Acc = [pscustomobject]@{Install=$install;Exe=(Join-Path $install 'SubZeroDev.WindowManager.exe');DataRoot=(Join-Path $env:LOCALAPPDATA 'SubZeroDev/WindowManager');Results=(Join-Path $install 'acceptance-results')}
-$runtime = Join-Path $Folder 'runtime'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile (Join-Path $Folder 'dotnet-install.ps1')
-& (Join-Path $Folder 'dotnet-install.ps1') -Runtime dotnet -Channel 8.0 -Architecture x64 -InstallDir $runtime -NoPath
-if (-not (Test-Path -LiteralPath (Join-Path $runtime 'dotnet.exe'))) { throw 'Profiler runtime installation failed.' }
+$runtime = Join-Path $Folder 'trace-tool/runtime'
+if (-not (Test-Path -LiteralPath (Join-Path $runtime 'dotnet.exe'))) { throw 'Profiler runtime transfer failed.' }
 $env:DOTNET_ROOT = $runtime
 $env:DOTNET_ROOT_X64 = $runtime
 $trace = Join-Path $Folder 'trace-tool/dotnet-trace.exe'
