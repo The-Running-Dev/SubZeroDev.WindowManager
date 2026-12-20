@@ -1,13 +1,9 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using SubZeroDev.WindowManager.Protocol;
 using SubZeroDev.WindowManager.Sdk;
-
-[assembly: SupportedOSPlatform("windows")]
 
 namespace SubZeroDev.WindowManager.Plugins.Indicators;
 
@@ -111,13 +107,13 @@ public sealed class IndicatorsPlugin : Plugin
                 Refresh();
                 break;
             case "settings" when e.Kind == ElementEventKind.Invoked && SettingsPages.TryGetValue(popup.PopupId, out var page):
-                OpenSettings(page);
+                await OpenSettingsAsync(page).ConfigureAwait(false);
                 await popup.CloseAsync(ct).ConfigureAwait(false);
                 break;
         }
     }
 
-    private void OpenSettings(string uri)
+    private async Task OpenSettingsAsync(string uri)
     {
         if (_hook is not null)
         {
@@ -127,7 +123,12 @@ public sealed class IndicatorsPlugin : Plugin
         }
 
         AllowSetForegroundWindow(AsfwAny);
-        using var process = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        // ShellExecute's protocol broker can fail when Explorer is absent.
+        // Use the Windows URI activation API directly, including its refusal result.
+        if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(uri)))
+        {
+            throw new InvalidOperationException($"Windows refused to open {uri}.");
+        }
     }
 
     /// <summary>Reads the source; on a change, updates the popups and tells the panel items.</summary>
