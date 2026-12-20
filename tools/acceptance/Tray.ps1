@@ -105,9 +105,10 @@ function Invoke-ProbeNativeIndicatorSettings {
         if (-not $link) { throw ('The '+$indicator.link+' link did not appear.') }
         $point=Get-Center $link; Click-At $point.X $point.Y
         $settings=Wait-Until -TimeoutMs 20000 -Condition {
-            foreach ($window in @(Get-TopWindows)) {
-                if ($window.Title -eq 'Settings' -and (Find-UiaItem $window.Handle ($indicator.page+'*'))) { return $window }
-            }
+            # ApplicationFrameHost can expose duplicate frames with the same UIA
+            # page. Qualify and close the frame that actually received focus.
+            $window=Get-ForegroundInfo
+            if ($window.Title -eq 'Settings' -and (Find-UiaItem $window.Handle ($indicator.page+'*'))) { return $window }
         }
         if (-not $settings) {
             $null=Save-Screen ('native-settings-'+$indicator.page+'-failed')
@@ -201,7 +202,13 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
                 if ($found) { return $found }
             }
         }
-        if (-not $entry) { throw 'The native tray app context menu did not open after a real right click.' }
+        if (-not $entry) {
+            $null=Save-Screen 'native-tray-menu-failed'
+            $windows=@(Get-TopWindows)
+            $windows | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $folder 'menu-failed-windows.json') -Encoding UTF8
+            foreach ($window in $windows) { $null=Save-UiaDump $window.Handle ('native-tray-menu-failed-'+$window.Handle) }
+            throw 'The native tray app context menu did not open after a real right click.'
+        }
         $shot = Save-Screen 'native-tray-menu'
         $point = Get-Center $entry
         Click-At $point.X $point.Y
