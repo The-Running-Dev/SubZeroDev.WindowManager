@@ -46,7 +46,13 @@ $trace = Join-Path $Folder 'trace-tool/dotnet-trace.exe'
 $samples = @()
 try {
     Stop-WindowManager
-    $null = Start-RecoveryGuardian
+    # Profiling needs the production worker, rather than a particular panel
+    # layout. The completed acceptance suite restores the user's prior layout,
+    # which can have no initial panel contributions.
+    $guardian = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement --take-over' -PassThru -WindowStyle Hidden
+    if (-not (Wait-Until -TimeoutMs 120000 -Condition { Get-Process 'SubZeroDev.WindowManager.Plugins.Notifications' -ErrorAction SilentlyContinue })) {
+        throw 'The production notification worker did not start for profiling.'
+    }
     $worker = @(Get-Process 'SubZeroDev.WindowManager.Plugins.Notifications' -ErrorAction Stop)
     if ($worker.Count -ne 1) { throw 'Expected one production notification worker.' }
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'The diagnostic must run without Explorer.' }
@@ -64,6 +70,10 @@ try {
     & $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 --inclusive > (Join-Path $Folder 'top-inclusive.txt')
     & $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 > (Join-Path $Folder 'top-exclusive.txt')
 } finally {
+    $logs = Join-Path $script:Acc.DataRoot 'logs'
+    @(Get-ChildItem -LiteralPath $logs -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+        [pscustomobject]@{name=$_.Name;lines=@(Get-Content -LiteralPath $_.FullName -Tail 160)}
+    }) | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Folder 'shell-logs.json') -Encoding UTF8
     Stop-WindowManager
     if (-not (Test-ExplorerShell)) { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -WindowStyle Hidden | Out-Null }
 }
@@ -89,7 +99,7 @@ try {
 } finally {
     if ($folder) {
         [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
-        foreach ($file in 'notifications.nettrace','cpu.json','trace.stdout.txt','trace.stderr.txt','top-inclusive.txt','top-exclusive.txt','profile-transcript.txt','error.txt') {
+        foreach ($file in 'notifications.nettrace','cpu.json','trace.stdout.txt','trace.stderr.txt','top-inclusive.txt','top-exclusive.txt','profile-transcript.txt','error.txt','shell-logs.json') {
             try { Copy-Item -LiteralPath "$folder/$file" -FromSession $session -Destination $OutputDirectory -ErrorAction Stop }
             catch { Write-Warning "Could not collect ${file}: $($_.Exception.Message)" }
         }
