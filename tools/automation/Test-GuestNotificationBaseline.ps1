@@ -58,17 +58,24 @@ $oldLog = if(Test-Path -LiteralPath $log){[IO.File]::ReadAllBytes($log)}else{$nu
 $oldRunning = if(Test-Path -LiteralPath $running){[IO.File]::ReadAllBytes($running)}else{$null}
 $records = @()
 try {
-    foreach($mode in 'producer-only','access-only','acceptance-hold','history-and-producer') {
+    # Read history without subscribing to NotificationChanged first. The existing
+    # acceptance producer waits four minutes, then reads back its native toast.
+    # Keep the event-subscribing diagnostic last so a broker fault cannot taint
+    # this independent comparison.
+    foreach($mode in 'access-only','history-without-events','producer-only','history-and-producer') {
         Remove-Item -LiteralPath $running,$log -Force -ErrorAction SilentlyContinue
         $options = @{FilePath=(Join-Path $Probe 'SubZeroDev.WindowManager.NotificationProbe.exe');WorkingDirectory=$Probe;PassThru=$true}
-        if($mode -ne 'history-and-producer'){$options.ArgumentList='--'+$mode}
+        if($mode -eq 'history-without-events'){$options.ArgumentList='--acceptance-hold'}
+        elseif($mode -ne 'history-and-producer'){$options.ArgumentList='--'+$mode}
         $process = Start-Process @options
         try {
             $clock = [Diagnostics.Stopwatch]::StartNew()
+            $limit = if($mode -eq 'history-without-events'){270}else{30}
             do {
                 Start-Sleep -Milliseconds 250
                 $text = if(Test-Path -LiteralPath $log){[IO.File]::ReadAllText($log)}else{''}
-            } while(-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 30 -and $text -notmatch 'acceptanceMarker:|ownError:')
+            } while(-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt $limit -and
+                ($mode -eq 'history-without-events' -or $text -notmatch 'acceptanceMarker:|ownError:'))
             $supported = $mode -ne 'producer-only' -or $text -match '(?m)^mode: producer-only\r?$'
             $records += [pscustomobject]@{mode=$mode;supported=$supported;utc=[DateTime]::UtcNow.ToString('o');exited=$process.HasExited;log=$text}
         } finally {
@@ -108,7 +115,7 @@ catch {
             do {
                 Start-Sleep -Seconds 1
                 $task = Get-ScheduledTask -TaskName $name
-            } while (($task.State -eq 'Running' -or -not (Test-Path -LiteralPath $result)) -and $clock.Elapsed.TotalSeconds -lt 240)
+            } while (($task.State -eq 'Running' -or -not (Test-Path -LiteralPath $result)) -and $clock.Elapsed.TotalSeconds -lt 480)
             if ($task.State -eq 'Running' -or -not (Test-Path -LiteralPath $result)) { throw ('Independent notification baseline did not finish. Task result: '+(Get-ScheduledTaskInfo -TaskName $name).LastTaskResult) }
             $baseline = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
             $baseline | Add-Member NoteProperty faults @(Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$started;Id=1000} -ErrorAction SilentlyContinue | Select-Object TimeCreated,ProviderName,Id,Message)
