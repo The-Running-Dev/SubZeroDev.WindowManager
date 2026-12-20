@@ -10,8 +10,9 @@ using Windows.UI.Notifications.Management;
 var log = Path.Combine(AppContext.BaseDirectory, "probe-output.txt");
 var acceptance = args.Contains("--acceptance-hold");
 var accessOnly = args.Contains("--access-only");
+var producerOnly = args.Contains("--producer-only");
 var running = Path.Combine(AppContext.BaseDirectory, "acceptance-running.txt");
-if (!acceptance && !accessOnly && File.Exists(running))
+if (!acceptance && !accessOnly && !producerOnly && File.Exists(running))
 {
     File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "acceptance-activation.txt"), $"{DateTime.UtcNow:o}\n");
     return;
@@ -31,6 +32,35 @@ try
 catch (InvalidOperationException)
 {
     Report("packageIdentity", "none");
+}
+
+string SendNativeToast(string marker)
+{
+    var appId = Windows.ApplicationModel.Package.Current.Id.FamilyName + "!Probe";
+    var xml = new Windows.Data.Xml.Dom.XmlDocument();
+    xml.LoadXml($"<toast><visual><binding template=\"ToastGeneric\"><text>SubZeroDev probe</text><text>{marker}</text></binding></visual></toast>");
+    var toast = new ToastNotification(xml) { Tag = "probe", SuppressPopup = !args.Contains("--visible") };
+    Report("producerAppId", appId);
+    ToastNotificationManager.CreateToastNotifier(appId).Show(toast);
+    Report("ownShown", true);
+    return appId;
+}
+
+// Isolate Windows' producer from listener activation, permission queries,
+// event subscriptions and history reads when diagnosing a broker failure.
+if (producerOnly)
+{
+    Report("mode", "producer-only");
+    try
+    {
+        var marker = Guid.NewGuid().ToString("N");
+        var appId = SendNativeToast(marker);
+        Report("acceptanceMarker", marker);
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        ToastNotificationManager.History.Remove("probe", appId);
+    }
+    catch (Exception e) { Report("ownError", e.ToString()); }
+    return;
 }
 
 var listener = UserNotificationListener.Current;
@@ -110,16 +140,10 @@ try
     var marker = Guid.NewGuid().ToString("N");
     if (acceptance)
     {
-        producerAppId = Windows.ApplicationModel.Package.Current.Id.FamilyName + "!Probe";
         // The gate tests Windows history and AUMID launch, not WindowsAppSDK's
         // separate COM callback registration. Send through the OS toast API using
         // the fixture's real package AUMID; the production listener must read it.
-        var xml = new Windows.Data.Xml.Dom.XmlDocument();
-        xml.LoadXml($"<toast><visual><binding template=\"ToastGeneric\"><text>SubZeroDev probe</text><text>{marker}</text></binding></visual></toast>");
-        var toast = new ToastNotification(xml) { Tag = "probe", SuppressPopup = !args.Contains("--visible") };
-        Report("producerAppId", producerAppId);
-        ToastNotificationManager.CreateToastNotifier(producerAppId).Show(toast);
-        Report("ownShown", true);
+        producerAppId = SendNativeToast(marker);
     }
     else
     {

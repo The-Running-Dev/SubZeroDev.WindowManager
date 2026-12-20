@@ -41,7 +41,7 @@ $oldLog = if(Test-Path -LiteralPath $log){[IO.File]::ReadAllBytes($log)}else{$nu
 $oldRunning = if(Test-Path -LiteralPath $running){[IO.File]::ReadAllBytes($running)}else{$null}
 $records = @()
 try {
-    foreach($mode in 'access-only','acceptance-hold','history-and-producer') {
+    foreach($mode in 'producer-only','access-only','acceptance-hold','history-and-producer') {
         Remove-Item -LiteralPath $running,$log -Force -ErrorAction SilentlyContinue
         $options = @{FilePath=(Join-Path $Probe 'SubZeroDev.WindowManager.NotificationProbe.exe');WorkingDirectory=$Probe;PassThru=$true}
         if($mode -ne 'history-and-producer'){$options.ArgumentList='--'+$mode}
@@ -52,7 +52,8 @@ try {
                 Start-Sleep -Milliseconds 250
                 $text = if(Test-Path -LiteralPath $log){[IO.File]::ReadAllText($log)}else{''}
             } while(-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 30 -and $text -notmatch 'acceptanceMarker:|ownError:')
-            $records += [pscustomobject]@{mode=$mode;utc=[DateTime]::UtcNow.ToString('o');exited=$process.HasExited;log=$text}
+            $supported = $mode -ne 'producer-only' -or $text -match '(?m)^mode: producer-only\r?$'
+            $records += [pscustomobject]@{mode=$mode;supported=$supported;utc=[DateTime]::UtcNow.ToString('o');exited=$process.HasExited;log=$text}
         } finally {
             if(-not $process.HasExited){$process.Kill();$process.WaitForExit()}
             $process.Dispose()
@@ -84,7 +85,7 @@ catch {
             Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Force | Out-Null
             Start-ScheduledTask -TaskName $name
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            while (-not (Test-Path -LiteralPath $result) -and $clock.Elapsed.TotalSeconds -lt 110) { Start-Sleep -Seconds 1 }
+            while (-not (Test-Path -LiteralPath $result) -and $clock.Elapsed.TotalSeconds -lt 150) { Start-Sleep -Seconds 1 }
             if (-not (Test-Path -LiteralPath $result)) { throw ('Independent notification baseline did not finish. Task result: '+(Get-ScheduledTaskInfo -TaskName $name).LastTaskResult) }
             $baseline = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
             $baseline | Add-Member NoteProperty faults @(Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$started;Id=1000} -ErrorAction SilentlyContinue | Select-Object TimeCreated,ProviderName,Id,Message)

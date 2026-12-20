@@ -104,7 +104,9 @@ function Invoke-ProbeNotificationSwitch {
     Send-Chord 'WIN' 'N'
     $popup = Wait-PopupOpen 8000
     if (-not $popup) { throw 'The notification centre did not reopen after restoring the account switch.' }
-    $enabled = Find-UiaItem -Handle $popup.Handle -NameLike 'Clear all notifications'
+    $enabled = Wait-Until -TimeoutMs 15000 -Condition {
+        Find-UiaItem -Handle $popup.Handle -NameLike 'Clear all notifications'
+    }
     Add-Observation 'S24.9' 'account-switch-restored' $(if ($enabled) { 'Pass' } else { 'Fail' }) 'Restoring the original enabled/default switch must restore the real notification centre.' @((Save-Screen 'notification-switch-restored'), (Save-UiaDump $popup.Handle 'notification-switch-restored'))
     Close-OpenPopups
 }

@@ -37,16 +37,20 @@ internal static class NativeWindows
                     // Bound actual native allocation attempts. Never substitute a fake HWND.
                     var search = Stopwatch.StartNew();
                     var attempts = 0;
-                    while (attempts < 262144 && search.Elapsed.TotalSeconds < 180)
+                    while (attempts < 524288 && search.Elapsed.TotalSeconds < 180)
                     {
-                        // Keep allocation churn hidden: repainting and activating
-                        // thousands of throwaway windows defeats the bounded search.
+                        // Message-only windows use real HWNDs without creating
+                        // thousands of desktop surfaces. Compare the entire handle.
                         first = Create(instance, "WM-ACC-LIFETIME-REUSED", 100, visible: false);
                         attempts++;
                         if (first == 0) return 22;
                         Pump();
                         if (first == original)
                         {
+                            SetParent(first, 0);
+                            if (GetParent(first) != 0) return 24;
+                            SetWindowLong(first, -16, 0x00CF0000);
+                            if (!SetWindowPos(first, 0, 100, 160, 340, 220, 0x0034)) return 25;
                             ShowWindow(first, 5);
                             Pump();
                             break;
@@ -72,7 +76,10 @@ internal static class NativeWindows
 
     private static nint Create(nint instance, string title, int x, bool visible = true)
     {
-        var hwnd = CreateWindowEx(0, ClassName, title, 0x00CF0000, x, 160, 340, 220, 0, 0, instance, 0);
+        // Intermediate handles are message-only. Convert the exact reused
+        // handle into an ordinary top-level window before publishing it.
+        var hwnd = CreateWindowEx(0, ClassName, title, visible ? 0x00CF0000u : 0,
+            x, 160, visible ? 340 : 0, visible ? 220 : 0, visible ? 0 : -3, 0, instance, 0);
         if (hwnd != 0 && visible) ShowWindow(hwnd, 5);
         return hwnd;
     }
@@ -124,6 +131,10 @@ internal static class NativeWindows
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint CreateWindowEx(uint exStyle, string className, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
     [DllImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32")] private static extern bool ShowWindow(nint hwnd, int show);
+    [DllImport("user32")] private static extern nint SetParent(nint hwnd, nint parent);
+    [DllImport("user32")] private static extern nint GetParent(nint hwnd);
+    [DllImport("user32", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint hwnd, int index, int value);
+    [DllImport("user32")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint DefWindowProc(nint hwnd, uint message, nuint wparam, nint lparam);
     [DllImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool PeekMessage(out Message message, nint hwnd, uint first, uint last, uint remove);
     [DllImport("user32")] private static extern bool TranslateMessage(ref Message message);
