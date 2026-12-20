@@ -44,7 +44,7 @@ function Invoke-ProbePowerLock($Context) {
     $before=Get-AcceptanceSessionFlag
     if ($before -ne 1) {throw 'WTS did not report this session unlocked before the Lock action.'}
     $popup=Open-AcceptancePowerMenu
-    $button=Find-UiaItem -Handle $popup.Handle -NameLike 'Lock'
+    $button=Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike 'Lock' }
     if (-not $button) {throw 'The Power menu omitted Lock.'}
     $shot=Save-Screen 'power-lock-before'
     $point=Get-Center $button; Click-At -X $point.X -Y $point.Y
@@ -76,13 +76,26 @@ function Invoke-ProbePower($Context) {
     Invoke-SignInRegistration off
     $null=Start-RecoveryGuardian
     $popup=Open-AcceptancePowerMenu
-    $button=Find-UiaItem -Handle $popup.Handle -NameLike $label
-    if (-not $button) {throw "Missing $label menu item."}
+    $button=Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $label }
+    if (-not $button) {
+        $null=Save-Screen ($Context.Step.Id+'-missing-item')
+        $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-item')
+        throw "Missing $label menu item."
+    }
     $point=Get-Center $button; Click-At -X $point.X -Y $point.Y
-    $confirm=Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $label }
-    $question=Find-UiaItem -Handle $popup.Handle -NameLike ($label + ' now?*')
-    $cancel=Find-UiaItem -Handle $popup.Handle -NameLike 'Cancel'
-    if (-not $confirm -or -not $question -or -not $cancel) {throw 'The real confirmation menu did not appear.'}
+    # The original menu also contains $label. Wait for the complete confirmation,
+    # rather than accepting that old control before the view update arrives.
+    $confirmation=Wait-Until -TimeoutMs 5000 -Condition {
+        $question=Find-UiaItem -Handle $popup.Handle -NameLike ($label + ' now?*')
+        $confirm=Find-UiaItem -Handle $popup.Handle -NameLike $label
+        $cancel=Find-UiaItem -Handle $popup.Handle -NameLike 'Cancel'
+        if ($question -and $confirm -and $cancel) { return $true }
+    }
+    if (-not $confirmation) {
+        $null=Save-Screen ($Context.Step.Id+'-missing-confirmation')
+        $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-confirmation')
+        throw 'The real confirmation menu did not appear.'
+    }
     $shot=Save-Screen $Context.Step.Id
     $dump=Save-UiaDump $popup.Handle $Context.Step.Id
     $taskName='WM-ACC-power-' + [guid]::NewGuid().ToString('N')

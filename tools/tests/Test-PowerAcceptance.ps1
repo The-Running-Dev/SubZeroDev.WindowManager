@@ -25,11 +25,26 @@ function Invoke-SignInRegistration { param($Mode) $global:wmPowerTest.Events.Add
 function Start-RecoveryGuardian { $global:wmPowerTest.Events.Add('guardian') }
 function Close-OpenPopups {}
 function Get-HostWindows { [pscustomobject]@{Title='SubZeroDev.WindowManager panel';Handle=50} }
-function Find-UiaItem { param($Handle,$NameLike) if ($global:wmPowerTest.NoConfirmation -and $NameLike -like '*now?*') {return}; [pscustomobject]@{Name=$NameLike} }
+function Find-UiaItem {
+    param($Handle,$NameLike)
+    if ($global:wmPowerTest.NoConfirmation -and $NameLike -like '*now?*') {return}
+    if ($Handle -eq 51) {
+        $clicks=@($global:wmPowerTest.Events | Where-Object { $_ -eq 'click' }).Count
+        if ($clicks -eq 1 -and $global:wmPowerTest.DelayMenu) {
+            $global:wmPowerTest.MenuReads++
+            if ($global:wmPowerTest.MenuReads -lt 3) { return }
+        }
+        if ($clicks -ge 2 -and $global:wmPowerTest.DelayConfirm) {
+            if ($NameLike -like '*now?*') { $global:wmPowerTest.ConfirmReads++; if ($global:wmPowerTest.ConfirmReads -lt 3) { return } }
+            if ($NameLike -eq 'Cancel' -and $global:wmPowerTest.ConfirmReads -lt 4) { return }
+        }
+    }
+    [pscustomobject]@{Name=$NameLike}
+}
 function Get-Center { param($Item) [pscustomobject]@{X=100;Y=200} }
 function Click-At { param($X,$Y) $global:wmPowerTest.Events.Add('click') }
 function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{Handle=51} }
-function Wait-Until { param($TimeoutMs,$Condition) & $Condition }
+function Wait-Until { param($TimeoutMs,$Condition) foreach ($poll in 1..5) { $result=& $Condition; if ($result) { return $result } } }
 function Save-Screen { param($Name) return $Name }
 function Save-UiaDump { param($Handle,$Name) return $Name }
 function Get-AcceptanceSignInIdentity { [pscustomobject]@{sid='SID';logon='1234';boot='old'} }
@@ -45,9 +60,9 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
     function Start-ScheduledTask { param($TaskName) $global:wmPowerTest.Events.Add('start') }
     function Unregister-ScheduledTask { param($TaskName,[switch]$Confirm) $global:wmPowerTest.Events.Add('unregister') }
     try {
-        foreach ($case in 'signout','restart','shutdown','missing-confirmation','lock','never-locks','final') {
-            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks')}
-            $id=if($case -eq 'missing-confirmation') {'power-signout'} elseif($case -eq 'never-locks') {'power-lock'} else {'power-' + $case}
+        foreach ($case in 'signout','restart','shutdown','delayed-menu','delayed-confirmation','missing-confirmation','lock','never-locks','final') {
+            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks');DelayMenu=($case -eq 'delayed-menu');DelayConfirm=($case -eq 'delayed-confirmation');MenuReads=0;ConfirmReads=0}
+            $id=if($case -in 'missing-confirmation','delayed-menu','delayed-confirmation') {'power-signout'} elseif($case -eq 'never-locks') {'power-lock'} else {'power-' + $case}
             $output=Join-Path $powerScratch $case
             [IO.Directory]::CreateDirectory($output) | Out-Null
             $failure=$null
@@ -72,7 +87,9 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
                 continue
             }
             $intent=Get-Content (Join-Path $output 'transition-ready.json') -Raw | ConvertFrom-Json
-            $expected=switch($case) {'signout' {'SignOut'} 'restart' {'Restart'} 'shutdown' {'Shutdown'}}
+            $expected=switch($case) {'restart' {'Restart'} 'shutdown' {'Shutdown'} default {'SignOut'}}
+            if ($case -eq 'delayed-menu' -and $global:wmPowerTest.MenuReads -lt 3) {throw 'Did not wait for the real menu contents.'}
+            if ($case -eq 'delayed-confirmation' -and $global:wmPowerTest.ConfirmReads -lt 4) {throw 'Did not wait for every confirmation control.'}
             if ($intent.Action -cne $expected -or $intent.Identity.sid -ne 'SID' -or $global:wmPowerTest.Final) {throw 'Wrong identity/action or premature aggregate failure.'}
             if (($global:wmPowerTest.Events -join ',') -notlike 'registration:off,guardian,click,click,register,start,observation:*:Pass') {throw 'Power preparation must restore safe registration, open the real confirmation and defer its final click.'}
             if ($global:wmPowerTest.Task.Execute -ne 'powershell.exe' -or $global:wmPowerTest.Task.Argument -notlike '*-WindowStyle Hidden*' -or $global:wmPowerTest.Task.Argument -notlike '*-File*invoke-power.ps1*') {throw 'Independent worker must be staged without stealing confirmation focus.'}
@@ -103,7 +120,7 @@ function Start-Process {
     return $process
 }
 '@ | Add-Content -LiteralPath (Join-Path $install 'acceptance/Common.ps1')
-        $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Started=$false;FlagReads=0;NeverLocks=$false;NoConfirmation=$false;Final=$false}
+        $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Started=$false;FlagReads=0;NeverLocks=$false;NoConfirmation=$false;Final=$false;DelayMenu=$false;DelayConfirm=$false}
         $output=Join-Path $powerScratch 'startup-dependencies'
         [IO.Directory]::CreateDirectory($output) | Out-Null
         & $hook -Context ([pscustomobject]@{Step=[pscustomobject]@{Id='power-lock'};OutputPath=$output})

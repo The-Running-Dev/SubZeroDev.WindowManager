@@ -109,7 +109,13 @@ function Invoke-ProbeNativeIndicatorSettings {
                 if ($window.Title -eq 'Settings' -and (Find-UiaItem $window.Handle ($indicator.page+'*'))) { return $window }
             }
         }
-        if (-not $settings) { throw ('The actual '+$indicator.page+' Settings page did not open without Explorer.') }
+        if (-not $settings) {
+            $null=Save-Screen ('native-settings-'+$indicator.page+'-failed')
+            $windows=@(Get-TopWindows)
+            $windows | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $script:Acc.Results ('native-settings-'+$indicator.page+'-windows.json')) -Encoding UTF8
+            foreach ($window in $windows) { $null=Save-UiaDump $window.Handle ('native-settings-'+$indicator.page+'-failed-'+$window.Handle) }
+            throw ('The actual '+$indicator.page+' Settings page did not open without Explorer.')
+        }
         $shot=Save-Screen ('native-settings-'+$indicator.page)
         $dump=Save-UiaDump $settings.Handle ('native-settings-'+$indicator.page)
         if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Opening Settings unexpectedly started Explorer.' }
