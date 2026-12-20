@@ -40,35 +40,35 @@ $null = Assert-DisposableVm -Acknowledged
 $script:Acc = [pscustomobject]@{Install=$install;Exe=(Join-Path $install 'SubZeroDev.WindowManager.exe');DataRoot=(Join-Path $env:LOCALAPPDATA 'SubZeroDev/WindowManager');Results=(Join-Path $install 'acceptance-results')}
 $runtime = Join-Path $Folder 'trace-tool/runtime'
 if (-not (Test-Path -LiteralPath (Join-Path $runtime 'dotnet.exe'))) { throw 'Profiler runtime transfer failed.' }
-$env:DOTNET_ROOT = $runtime
-$env:DOTNET_ROOT_X64 = $runtime
-$trace = Join-Path $Folder 'trace-tool/dotnet-trace.exe'
+$trace = @(Get-ChildItem -LiteralPath (Join-Path $Folder 'trace-tool/.store') -Filter 'dotnet-trace.dll' -Recurse)
+if ($trace.Count -ne 1) { throw 'Expected exactly one installed profiler assembly.' }
+$trace = $trace[0].FullName
+$dotnet = Join-Path $runtime 'dotnet.exe'
 $samples = @()
 try {
     Stop-WindowManager
-    # Profiling needs the production worker, rather than a particular panel
-    # layout. The completed acceptance suite restores the user's prior layout,
-    # which can have no initial panel contributions.
-    $guardian = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement --take-over' -PassThru -WindowStyle Hidden
-    if (-not (Wait-Until -TimeoutMs 120000 -Condition { Get-Process 'SubZeroDev.WindowManager.Plugins.Notifications' -ErrorAction SilentlyContinue })) {
-        throw 'The production notification worker did not start for profiling.'
-    }
+    # Invoke the profiler assembly through its private runtime. Never export
+    # DOTNET_ROOT: the shell's framework-dependent plugins use their own runtime.
+    $guardian = Start-RecoveryGuardian
     $worker = @(Get-Process 'SubZeroDev.WindowManager.Plugins.Notifications' -ErrorAction Stop)
     if ($worker.Count -ne 1) { throw 'Expected one production notification worker.' }
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'The diagnostic must run without Explorer.' }
-    $p = Start-Process -FilePath $trace -ArgumentList ('collect --process-id {0} --profile cpu-sampling --duration 00:02:15 --output "{1}"' -f $worker[0].Id,(Join-Path $Folder 'notifications.nettrace')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Folder 'trace.stdout.txt') -RedirectStandardError (Join-Path $Folder 'trace.stderr.txt')
+    $p = Start-Process -FilePath $dotnet -ArgumentList ('"{0}" collect --process-id {1} --profile dotnet-sampled-thread-time --duration 00:00:02:15 --output "{2}"' -f $trace,$worker[0].Id,(Join-Path $Folder 'notifications.nettrace')) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Folder 'trace.stdout.txt') -RedirectStandardError (Join-Path $Folder 'trace.stderr.txt')
     $null = $p.Handle
     for ($i=0; $i -lt 14; $i++) {
         $worker[0].Refresh(); $cpu=$worker[0].TotalProcessorTime.TotalSeconds; $timer=[Diagnostics.Stopwatch]::StartNew()
         Start-Sleep -Seconds 10
+        if ($p.HasExited -and $p.ExitCode -ne 0) { throw "Profiler exited with $($p.ExitCode)." }
         $worker[0].Refresh()
         $samples += [pscustomobject]@{utc=[DateTime]::UtcNow.ToString('o');pid=$worker[0].Id;cpuSeconds=($worker[0].TotalProcessorTime.TotalSeconds-$cpu);seconds=$timer.Elapsed.TotalSeconds}
         $samples | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'cpu.json') -Encoding UTF8
     }
     if (-not $p.WaitForExit(30000)) { throw 'Profiler did not finish its bounded collection.' }
     if ($p.ExitCode -ne 0) { throw "Profiler exited with $($p.ExitCode)." }
-    & $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 --inclusive > (Join-Path $Folder 'top-inclusive.txt')
-    & $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 > (Join-Path $Folder 'top-exclusive.txt')
+    & $dotnet $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 --inclusive > (Join-Path $Folder 'top-inclusive.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Inclusive profiler report failed.' }
+    & $dotnet $trace report (Join-Path $Folder 'notifications.nettrace') topN -n 40 > (Join-Path $Folder 'top-exclusive.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Exclusive profiler report failed.' }
 } finally {
     $logs = Join-Path $script:Acc.DataRoot 'logs'
     @(Get-ChildItem -LiteralPath $logs -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {

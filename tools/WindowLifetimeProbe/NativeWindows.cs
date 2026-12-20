@@ -20,6 +20,7 @@ internal static class NativeWindows
         var second = Create(instance, "WM-ACC-LIFETIME-B", 360);
         if (first == 0 || second == 0) return 21;
         var original = first;
+        var parked = new Queue<nint>();
         var phase = "initial";
         WriteState(statePath, phase, first, second, original, 0);
         var lifetime = Stopwatch.StartNew();
@@ -34,6 +35,8 @@ internal static class NativeWindows
                 {
                     DestroyWindow(first);
                     first = 0;
+                    Pump();
+                    Thread.Sleep(50);
                     // Bound actual native allocation attempts. Never substitute a fake HWND.
                     var search = Stopwatch.StartNew();
                     var attempts = 0;
@@ -44,7 +47,6 @@ internal static class NativeWindows
                         first = Create(instance, "WM-ACC-LIFETIME-REUSED", 100, visible: false);
                         attempts++;
                         if (first == 0) return 22;
-                        Pump();
                         if (first == original)
                         {
                             SetParent(first, 0);
@@ -55,10 +57,20 @@ internal static class NativeWindows
                             Pump();
                             break;
                         }
-                        DestroyWindow(first);
+                        // Keep other allocation slots occupied briefly instead of
+                        // cycling forever through an unrelated free slot. The low
+                        // word is only a search hint; success still requires the
+                        // entire real HWND to equal the destroyed original.
+                        if (((long)first & 0xFFFF) == ((long)original & 0xFFFF))
+                            DestroyWindow(first);
+                        else
+                        {
+                            parked.Enqueue(first);
+                            if (parked.Count > 512) DestroyWindow(parked.Dequeue());
+                        }
                         first = 0;
                         // Let the host consume the real WinEvents, including Destroyed.
-                        if (attempts % 64 == 0) Thread.Sleep(2);
+                        if (attempts % 64 == 0) { Pump(); Thread.Sleep(2); }
                     }
                     phase = first == original ? "reused" : "exhausted";
                     WriteState(statePath, phase, first, second, original, attempts);
@@ -69,6 +81,7 @@ internal static class NativeWindows
         }
         finally
         {
+            foreach (var hwnd in parked) DestroyWindow(hwnd);
             if (first != 0) DestroyWindow(first);
             DestroyWindow(second);
         }
