@@ -37,6 +37,7 @@ function Get-AcceptanceSignInIdentity {
         logon = $authentication
         started = $logon.StartTime.ToUniversalTime().ToString('o')
         sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        terminalSession = (Get-Process -Id $PID).SessionId
     }
 }
 

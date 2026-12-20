@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Windows.Automation;
 
 namespace SubZeroDev.WindowManager.EndToEnd.Tests;
 
@@ -33,7 +34,23 @@ public sealed class TrayTests
     public async Task S19_1_an_icon_added_after_two_existing_icons_reaches_the_rendered_list()
     {
         HostRun.RequireDesktop();
-        using var run = Start();
+        using var run = HostRun.Create();
+        var path = run.WriteDefaultLayout(
+            (Guid.NewGuid(), Tray, "tray"),
+            (Guid.NewGuid(), "subzerodev.notifications", "bell"),
+            (Guid.NewGuid(), "subzerodev.quick-settings", "quicksettings"),
+            (Guid.NewGuid(), "subzerodev.indicators", "network"),
+            (Guid.NewGuid(), "subzerodev.indicators", "volume"),
+            (Guid.NewGuid(), "subzerodev.clock", "clock"),
+            (Guid.NewGuid(), "subzerodev.session", "power"));
+        var layout = JsonNode.Parse(File.ReadAllText(path))!;
+        layout["panels"]![0]!["placement"] = new JsonObject
+        {
+            ["float"] = new JsonObject { ["x"] = 0, ["y"] = 200, ["width"] = 1024, ["height"] = 40 },
+        };
+        layout["panels"]![0]!["behaviour"] = "overlay";
+        File.WriteAllText(path, layout.ToJsonString());
+        run.Start(HostRun.HostExe, "--mode", "replacement");
         var status = await run.WaitForAsync(Live, Startup);
         using var client = TrayClient.Open((string)status["tray"]!["className"]!);
         foreach (var id in new uint[] { 1, 2, 3 })
@@ -44,6 +61,14 @@ public sealed class TrayTests
             {
                 Assert.Equal($"Native-like {existing}", (string?)Item(status, client.Key((uint)existing))?["tooltip"]);
             }
+
+            var handle = (nint)(long)status["panels"]![0]!["handle"]!;
+            await WaitUntilAsync(() =>
+            {
+                var button = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.NameProperty, $"Native-like {id}"));
+                return button is not null && button.Current.BoundingRectangle.Width > 0;
+            }, $"the actual third-party tray button {id} in the UI Automation tree");
         }
 
         Assert.Equal(1, client.Notify(Delete, 2, 0));

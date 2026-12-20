@@ -1069,6 +1069,14 @@ public sealed class SurfaceManager : ISurfaceManager
                 if (_traceTray && view.PluginId == "subzerodev.tray" && ++_trayRenders <= 256)
                 {
                     _log.Write(LogLevel.Info, "tray", $"TraySurfaceRendered instance={instanceId} items={snapshot?.State.GetValueOrDefault("items")?.ToJsonString()} controls={view.InteractiveElements().Count}");
+                    var traceTimer = _dispatcher.CreateTimer();
+                    traceTimer.Interval = TimeSpan.FromSeconds(1);
+                    traceTimer.IsRepeating = false;
+                    traceTimer.Tick += (_, _) =>
+                    {
+                        _log.Write(LogLevel.Info, "tray", $"TrayVisualLayout instance={instanceId} {view.DescribeVisualTree()}");
+                    };
+                    traceTimer.Start();
                 }
                 ReportInitialViews();
             }

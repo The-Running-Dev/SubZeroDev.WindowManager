@@ -123,9 +123,12 @@ public sealed class IndicatorsPlugin : Plugin
         }
 
         AllowSetForegroundWindow(AsfwAny);
+        Context.Log.LogInformation("SettingsActivationRequested uri={Uri}", uri);
         // ShellExecute's protocol broker can fail when Explorer is absent.
         // Use the Windows URI activation API directly, including its refusal result.
-        if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(uri)))
+        var launched = await Windows.System.Launcher.LaunchUriAsync(new Uri(uri));
+        Context.Log.LogInformation("SettingsUriActivationCompleted uri={Uri} launched={Launched}", uri, launched);
+        if (!launched)
         {
             // Activate Settings itself if the URI broker cannot serve a replacement
             // shell. Pass the original URI so the requested page is preserved.
@@ -133,7 +136,8 @@ public sealed class IndicatorsPlugin : Plugin
             try
             {
                 SettingsActivation.CoAllowSetForegroundWindow(manager, 0);
-                manager.ActivateApplication(SettingsActivation.AppId, uri, 0, out _);
+                manager.ActivateApplication(SettingsActivation.AppId, uri, 0, out var processId);
+                Context.Log.LogInformation("SettingsDirectActivationCompleted uri={Uri} pid={ProcessId}", uri, processId);
             }
             finally
             {
