@@ -1,4 +1,4 @@
-# Static visual review — r26 through r38
+# Static visual review — r26 through r40
 
 All five images were directly inspected from [native run 50555583572](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50555583572), artifact `vm-evidence-50555583572-1-SzaVerify01`. The downloaded evidence ZIP has SHA-256 `55aa399886b5b4bf3f9fdf9e306938d7ad9e28f81eb922c60c8ac87944b9684c`. Paths below are relative to `guest-evidence/Standard`.
 
@@ -109,3 +109,17 @@ All five pictures were directly inspected from [Full run 50675708410](https://gi
 | Replacement Retro | `replacement-run-preset-retro-20261220-205031-210.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 Separate appearance review: **5/5 Pass**. Raw CSV observations remain unchanged. This does not clear the fresh sign-in recovery failure or qualify later stages that did not execute, animation, or physical GPU/display behavior.
+
+## r40 repeat
+
+All five pictures were directly inspected from [Full run 50684954832](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50684954832). The retained 981,072,925-byte archive has SHA-256 `66075dc63a6d7f416f601afc580ce406828ec494e66af2db478570d725f94d32`. Paths are relative to `guest-evidence/Standard`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence/acceptance-results/coexistence-coexistence-20261220-221017-755.png` | Pass: readable Apps and clock above Explorer's separate taskbar; no loading placeholders. |
+| Coexistence Glass | `coexistence/acceptance-results/coexistence-preset-glass-20261220-221057-075.png` | Pass: rounded charcoal panel with readable controls and wallpaper outside the inset corners. |
+| Coexistence Retro | `coexistence/acceptance-results/coexistence-preset-retro-20261220-221100-770.png` | Pass: square gray classic controls above Explorer's separate taskbar. |
+| Replacement Glass | `replacement/acceptance-results/replacement-run-preset-glass-20261220-221948-947.png` | Pass: rounded charcoal bottom panel, readable controls and no Explorer taskbar. |
+| Replacement Retro | `replacement/acceptance-results/replacement-run-preset-retro-20261220-221952-461.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. The five raw Inconclusive rows remain unchanged. This does not clear the tray failure or the failed held-Shift sign-in, nor qualify the unexecuted stages or the r41 candidate. Still images do not establish animation or physical GPU/display behavior.
