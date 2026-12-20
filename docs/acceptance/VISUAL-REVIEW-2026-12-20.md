@@ -25,3 +25,17 @@ All five images below were directly inspected from [native run 50565493070](http
 | Replacement Retro | `replacement/acceptance-results/replacement-run-preset-retro-20261220-020012-207.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 The separate review is again **5/5 Pass**; the five raw Inconclusive observations are preserved. The notification-centre picture `replacement/acceptance-results/replacement-run-native-notification-centre-20261220-015815-316.png` also visibly contains the probe title and exact marker `7c9480806a7046bbbfddb419ae6cb611` in the real centre while the independent producer reports `explorerRunning: False`. Its preceding raised-toast picture has no Windows banner visible in that frame; this is a single-frame observation, not proof that Windows never displayed a banner. Native history and AUMID activation have separate passing automation receipts. CPU and Shift/session-ending failures remain in the native ledger.
+
+## Corrective r28 repeat
+
+All five pictures were directly inspected from [run 50572321654](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50572321654), artifact `vm-evidence-50572321654-1-SzaVerify01`. Archive SHA-256 is `b180c331e07cc749117e0b6ec076f65a3b721bc2ac5d24430b80dea73c81d326`. These copies are relative to `guest-evidence/Standard/power-lock/acceptance-results`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261220-030651-645.png` | Pass: Apps and clock loaded, separate Explorer taskbar, no startup placeholder or unwanted frame. |
+| Coexistence Glass | `coexistence-preset-glass-20261220-030731-114.png` | Pass: inset rounded charcoal panel with readable controls and wallpaper outside its corners. |
+| Coexistence Retro | `coexistence-preset-retro-20261220-030734-824.png` | Pass: square gray panel, readable classic controls above Explorer's taskbar. |
+| Replacement Glass | `replacement-run-preset-glass-20261220-031727-647.png` | Pass: rounded charcoal bottom panel with readable controls and no Explorer taskbar. |
+| Replacement Retro | `replacement-run-preset-retro-20261220-031731-164.png` | Pass: square gray bottom panel with readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. The five raw Inconclusive appearance rows remain unchanged. The sixth Inconclusive row is the heartbeat scheduler warning and is not cleared by this visual review. The visible notification marker in this run led to the stale-popup probe correction recorded in the native ledger; a picture does not establish activation.
