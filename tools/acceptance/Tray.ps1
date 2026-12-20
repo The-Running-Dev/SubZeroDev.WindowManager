@@ -21,6 +21,105 @@ function Find-NativeTrayIcon {
     return $null
 }
 
+# Exercise shell32's public app-bar protocol, not the host's WM_COPYDATA test helper.
+function Invoke-ProbeNativeAppBar {
+    if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Native app-bar acceptance requires replacement mode.' }
+    if (-not ('WmNativeAppBar' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WmNativeAppBar {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct Data {
+        public uint Size; public IntPtr Window; public uint Callback, Edge; public Rect Rect; public IntPtr Param;
+    }
+    [DllImport("shell32.dll")] public static extern UIntPtr SHAppBarMessage(uint message, ref Data data);
+    [DllImport("user32.dll", SetLastError=true)] public static extern bool SystemParametersInfo(uint action, uint param, out Rect rect, uint flags);
+    public static Rect WorkArea() {
+        Rect result;
+        if (!SystemParametersInfo(0x30, 0, out result, 0)) throw new System.ComponentModel.Win32Exception();
+        return result;
+    }
+    public static Data Create(IntPtr window) {
+        Data value = new Data(); value.Size = (uint)Marshal.SizeOf(typeof(Data)); value.Window = window;
+        return value;
+    }
+}
+'@
+    }
+    $form = New-Object Windows.Forms.Form
+    $bar = [WmNativeAppBar]::Create($form.Handle)
+    $registered = $false
+    $receipt = [ordered]@{ before = [WmNativeAppBar]::WorkArea() }
+    $path = Join-Path $script:Acc.Results 'native-appbar.json'
+    try {
+        if ([WmNativeAppBar]::SHAppBarMessage(0,[ref]$bar).ToUInt64() -eq 0) { throw 'Native ABM_NEW was rejected.' }
+        $registered = $true
+        $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bar.Edge = 1
+        $rect = New-Object WmNativeAppBar+Rect
+        $rect.Left=$screen.Left; $rect.Top=$screen.Top; $rect.Right=$screen.Right; $rect.Bottom=$screen.Top+24
+        $bar.Rect=$rect
+        if ([WmNativeAppBar]::SHAppBarMessage(2,[ref]$bar).ToUInt64() -eq 0) { throw 'Native ABM_QUERYPOS was rejected.' }
+        $receipt.queried=$bar.Rect
+        if ([WmNativeAppBar]::SHAppBarMessage(3,[ref]$bar).ToUInt64() -eq 0) { throw 'Native ABM_SETPOS was rejected.' }
+        $receipt.position=$bar.Rect
+        $receipt.during=[WmNativeAppBar]::WorkArea()
+        if ($receipt.during.Top -ne $receipt.before.Top+24 -or $receipt.during.Bottom -ne $receipt.before.Bottom) { throw 'The real work area did not shrink by exactly the top app-bar height.' }
+        foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and [WmAcc]::Topmost($_.Handle) })) {
+            if ($bar.Rect.Left -lt $panel.Right -and $bar.Rect.Right -gt $panel.Left -and $bar.Rect.Top -lt $panel.Bottom -and $bar.Rect.Bottom -gt $panel.Top) { throw 'The native app-bar rectangle overlaps a reserved host panel.' }
+        }
+        $taskbar = [WmNativeAppBar]::Create([IntPtr]::Zero)
+        if ([WmNativeAppBar]::SHAppBarMessage(5,[ref]$taskbar).ToUInt64() -eq 0) { throw 'Native ABM_GETTASKBARPOS failed.' }
+        $receipt.taskbar=$taskbar.Rect
+        $matches = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and $_.Left -eq $taskbar.Rect.Left -and $_.Top -eq $taskbar.Rect.Top -and $_.Right -eq $taskbar.Rect.Right -and $_.Bottom -eq $taskbar.Rect.Bottom })
+        if (-not $matches.Count) { throw 'ABM_GETTASKBARPOS did not return a real host panel rectangle.' }
+        $receipt.state=[WmNativeAppBar]::SHAppBarMessage(4,[ref]$taskbar).ToUInt64()
+        # The acceptance fixture uses the shipped, non-auto-hiding replacement panel.
+        if (($receipt.state -band 1) -ne 0) { throw 'ABM_GETSTATE reports auto-hide for the reserved acceptance panel.' }
+    } finally {
+        if ($registered) { $receipt.remove=[WmNativeAppBar]::SHAppBarMessage(1,[ref]$bar).ToUInt64() }
+        $receipt.after=[WmNativeAppBar]::WorkArea()
+        $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -Encoding UTF8
+        $form.Dispose()
+    }
+    if ($receipt.remove -eq 0 -or $receipt.after.Top -ne $receipt.before.Top -or $receipt.after.Bottom -ne $receipt.before.Bottom -or $receipt.after.Left -ne $receipt.before.Left -or $receipt.after.Right -ne $receipt.before.Right) { throw 'Removing the real app bar did not restore the work area.' }
+    Add-Observation 'S19.6' 'native-appbar-work-area' Pass 'Public SHAppBarMessage registered, placed and removed a real app bar; work-area, panel exclusion, taskbar position and non-auto-hide state were verified.' @($path)
+}
+
+function Invoke-ProbeNativeIndicatorSettings {
+    if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Settings-link acceptance requires replacement mode.' }
+    foreach ($indicator in @(
+        @{ label='Online'; alternate='Offline|Limited'; link='Network settings'; page='Network' },
+        @{ label='No audio'; alternate='Muted|[0-9]+%'; link='Sound settings'; page='Sound' }
+    )) {
+        Close-OpenPopups
+        $button=$null
+        foreach ($panel in @(Get-HostWindows | Where-Object Title -like 'SubZeroDev.WindowManager panel*')) {
+            $button=Get-UiaItems $panel.Handle | Where-Object { $_.Type -eq 'Button' -and ($_.Name -eq $indicator.label -or $_.Name -match ('^('+$indicator.alternate+')$')) } | Select-Object -First 1
+            if ($button) { break }
+        }
+        if (-not $button) { throw ('The real '+$indicator.page+' indicator was not found.') }
+        $point=Get-Center $button; Click-At $point.X $point.Y
+        $link=Wait-Until -Condition { foreach ($popup in @(Get-PopupWindows)) { $found=Find-UiaItem $popup.Handle $indicator.link; if ($found) { return $found } } }
+        if (-not $link) { throw ('The '+$indicator.link+' link did not appear.') }
+        $point=Get-Center $link; Click-At $point.X $point.Y
+        $settings=Wait-Until -TimeoutMs 20000 -Condition {
+            foreach ($window in @(Get-TopWindows)) {
+                if ($window.Title -eq 'Settings' -and (Find-UiaItem $window.Handle ($indicator.page+'*'))) { return $window }
+            }
+        }
+        if (-not $settings) { throw ('The actual '+$indicator.page+' Settings page did not open without Explorer.') }
+        $shot=Save-Screen ('native-settings-'+$indicator.page)
+        $dump=Save-UiaDump $settings.Handle ('native-settings-'+$indicator.page)
+        if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Opening Settings unexpectedly started Explorer.' }
+        Add-Observation 'S22' ('native-settings-'+$indicator.page.ToLowerInvariant()) Pass ('The real indicator link opened the '+$indicator.page+' Settings UI while Explorer remained absent.') @($shot,$dump)
+        if (-not (Set-ForegroundByClick $settings)) { throw 'The Settings window could not take foreground for cleanup.' }
+        [Windows.Forms.SendKeys]::SendWait('%{F4}')
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Invoke-ProbeNativeTray {
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'The native tray check requires replacement mode without Explorer.' }
     $folder = Join-Path $script:Acc.Results ('native-tray-' + [guid]::NewGuid().ToString('N'))

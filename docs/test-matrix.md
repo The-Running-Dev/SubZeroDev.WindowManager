@@ -2,7 +2,7 @@
 
 The unit/desktop rows run in `MonitorTests` on every build. Extra monitors there are simulated through the test hook (`<hook>\monitors`), so the real display configuration is never touched; a simulated monitor has no taskbar and the shell refuses app bars on it, so its panels show as overlay. The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) records separate native Explorer-restart, Win+D and notification checks. Physical display rows still require the intended hardware; a disruptive desktop action alone no longer makes a row manual.
 
-Hardware available to the automated runs: one monitor, 3440 × 1440 at 125 % (120 DPI).
+Development desktop: one monitor, 3440 × 1440 at 125 % (120 DPI). The unattended Hyper-V acceptance fixture is separate: its recent native evidence is 1024 × 768 on one virtual display. Neither environment qualifies physical monitor hotplug or multiple-monitor DPI transitions.
 
 | Scenario | Acceptance | How | Result |
 | --- | --- | --- | --- |

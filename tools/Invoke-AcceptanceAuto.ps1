@@ -220,6 +220,8 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }
             Invoke-Probe 'VM' { Invoke-ProbeVmCapabilities }
             Invoke-Probe 'S19' { Invoke-ProbeNativeTray }
+            Invoke-Probe 'S19.6' { Invoke-ProbeNativeAppBar }
+            Invoke-Probe 'S22' { Invoke-ProbeNativeIndicatorSettings }
             Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop }
             Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen }
             Invoke-Probe 'S25.9' { Invoke-ProbeWindowLifetimes }

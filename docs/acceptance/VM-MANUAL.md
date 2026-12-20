@@ -2,8 +2,8 @@
 
 No Codex, Git, SDK or GitHub login is needed in the guest. Use this checklist at
 the VM console and bring the evidence ZIP back to the development machine.
-Commands below assume installation at `C:\WindowManager-r18`. Use a normal test user.
-Most of this list can be run by a script instead; see [the scripted run](VM-SCRIPTED.md)
+Commands below assume installation at `C:\WindowManager-r30`. Use a normal test user.
+The host workflow runs the VM checks automatically; start with [VM-START-HERE](VM-START-HERE.md). This checklist is an optional console fallback. See also [the scripted run](VM-SCRIPTED.md)
 (`Invoke-AcceptanceAuto.ps1`). What it cannot settle is listed there.
 
 ## Install and start
@@ -14,20 +14,20 @@ that can be restored from outside the guest. Open 64-bit Windows PowerShell:
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $setup = Join-Path $env:TEMP 'Start-AcceptanceVM.ps1'
-Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-19-r18/tools/Start-AcceptanceVM.ps1' -OutFile $setup
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -InstallDirectory 'C:\WindowManager-r18'
+Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/acceptance-vm-2026-12-20-r30/tools/Start-AcceptanceVM.ps1' -OutFile $setup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -InstallDirectory 'C:\WindowManager-r30'
 ```
 
 This downloads and verifies the candidate, starts it alongside Explorer, and
 opens instructions. The script is saved locally so an error stays visible. It
 does not change the machine's execution policy, stop Explorer or sign out.
 Earlier scripts (`vm-acceptance-2026-11-05` and the `r2` revision) are superseded;
-use the `acceptance-vm-2026-12-19-r18` URL above.
+use the `acceptance-vm-2026-12-20-r30` URL above.
 
 Open the installed checklist and capture baseline information:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1
 ```
 
 The same runner accepts `-Action Status`, `Start`, `EnableShell`, `RestoreShell`,
@@ -45,25 +45,25 @@ this first pass does not qualify the replacement tray, desktop or Alt+Tab.
 Record the observation, including the exact symptom when something fails:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1 -Action Record -Test Coexistence -Result Pass -Notes 'Panels, launcher, settings and app activation worked.'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1 -Action Record -Test Coexistence -Result Pass -Notes 'Panels, launcher, settings and app activation worked.'
 ```
 
 Use `-Result Fail`, `Blocked` or `NotRun` when appropriate. Record only what you
 actually observed. Put screenshots and additional `.txt`/`.md` notes in
-`C:\WindowManager-r18\acceptance-results`.
+`C:\WindowManager-r30\acceptance-results`.
 
 ## Replacement sign-in
 
 Before replacing Explorer, read `docs\replacement-mode.md` and keep snapshot
 restoration accessible. The separate native taskbar transport comparison needs
 TaskbarProbe and should be collected before registration when available; it is
-not included in this package. If unavailable, record that gate as Blocked. Other
+included as `TaskbarProbe.exe` in this package and exercised by the automated suite. Other
 observations below do not qualify taskbar progress or overlays.
 
 After taking a fresh snapshot, explicitly enable this guest user's shell:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1 -Action EnableShell -SnapshotTaken -Force
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1 -Action EnableShell -SnapshotTaken -Force
 ```
 
 Sign out and back in manually. Check that the shell starts once and provides
@@ -85,29 +85,30 @@ a pass. The runner never stops Explorer, signs out, or reboots automatically.
 For example, record missed clicks without reclassifying them as success:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1 -Action Record -Test WinX -Result Fail -Notes '4 missed mouse clicks in 20 attempts; Enter worked.'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1 -Action Record -Test WinX -Result Fail -Notes '4 missed mouse clicks in 20 attempts; Enter worked.'
 ```
 
 ## Restore Explorer and collect results
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1 -Action RestoreShell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1 -Action RestoreShell
 ```
 
 Sign out and back in. Confirm Explorer's taskbar and desktop return; record
 `-Test ExplorerRestore`. If the desktop is unusable, use Ctrl+Shift+Esc, Task
 Manager's Run new task, and `powershell.exe` to run that restoration command.
-If recovery is inaccessible, restore the hypervisor snapshot. Shift held at
-sign-in and guardian failure recovery are separate pending tests, not assumed
-from a normal restoration.
+If recovery is inaccessible, restore the hypervisor snapshot. The automated
+workflow exercises Shift at fresh sign-in and guardian failure separately;
+a normal restoration alone does not qualify those routes. Consult the dated
+native acceptance ledger for the result on each candidate.
 
 Collect the observations, build provenance, status captures and application logs:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r18\Test-AcceptanceVM.ps1 -Action Collect
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r30\Test-AcceptanceVM.ps1 -Action Collect
 ```
 
-Copy the printed `C:\WindowManager-r18\acceptance-results\WindowManager-evidence-*.zip`
+Copy the printed `C:\WindowManager-r30\acceptance-results\WindowManager-evidence-*.zip`
 back to the host and review its contents before sharing. The collector excludes
 settings and notification history, reports missing/unreadable logs, and never
 marks acceptance passed. If setup itself fails, its error is saved at
@@ -115,11 +116,16 @@ marks acceptance passed. If setup itself fails, its error is saved at
 
 ## Gates this first pass does not finish
 
-Native taskbar progress/overlays are decoded (`TaskbandDecoder`; the r12 VM probe
-made 10 native calls with none failing); the badge shows a generic overlay icon
-plus the description, and a person still checks it on a real button. Native notification history/identity requires separate setup;
-opening a notification panel alone is insufficient. TaskbarProbe, compiler,
-notification certificates and automated tests are not installed. Real radio,
-DDC/CI, built-in display brightness, multi-monitor DPI, Shift/failure recovery,
-and a week of daily use need their own evidence. See `docs\acceptance.md` for the
-complete ledger. A running application or an evidence ZIP is not a passed gate.
+The complete host workflow checks real taskbar transport, tray icons/callbacks,
+notification history and activation, fresh sign-in and recovery, and power/session
+actions. The bundle includes TaskbarProbe and the notification identity fixtures;
+the host workflow sets up their test-only trust and consent in the disposable VM.
+A console install does not grant consent. No compiler or Codex is needed in the guest.
+
+Use the dated [native ledger](NATIVE-VM-2026-12-20.md) for actual results; a shipped
+check is not a passed check. Remaining physical-device work includes radio control,
+DDC/CI, built-in brightness, monitor hotplug and mixed DPI, exclusive fullscreen on
+the intended GPU, audio/network devices, battery/AC, and sleep/resume and daily use
+on the intended machine. Personal-account consent and Enterprise policy also need
+verification in the intended environment. A running application or evidence ZIP
+alone does not qualify acceptance.
