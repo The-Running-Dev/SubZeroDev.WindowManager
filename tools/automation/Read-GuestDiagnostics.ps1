@@ -21,6 +21,16 @@ try {
         [pscustomobject]@{
             utc = [DateTime]::UtcNow.ToString('o')
             boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+            terminalSessions = @(& "$env:WINDIR/System32/quser.exe" 2>&1 | ForEach-Object { "$_" })
+            interactiveLogons = @(Get-CimInstance Win32_LogonSession |
+                Where-Object LogonType -in 2,10,11 | Select-Object LogonId,LogonType,StartTime)
+            sessionProcesses = @(Get-Process | Where-Object SessionId -gt 0 |
+                Select-Object ProcessName,Id,SessionId,StartTime)
+            sessionEvents = @(Get-WinEvent -FilterHashtable @{
+                LogName='Microsoft-Windows-TerminalServices-LocalSessionManager/Operational'
+                StartTime=(Get-Date).AddHours(-6); Id=21,22,23,24,25
+            } -MaxEvents 100 -ErrorAction SilentlyContinue |
+                Select-Object TimeCreated,Id,Message)
             sleepCapabilities = @(& "$env:WINDIR/System32/powercfg.exe" /a 2>&1 | ForEach-Object { "$_" })
             processes = @(Get-Process explorer,SubZeroDev.WindowManager,SubZeroDev.WindowManager.Host -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,StartTime)
             guardianLogs = @(if ($profile) {
