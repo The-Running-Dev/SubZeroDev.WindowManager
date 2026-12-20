@@ -1,4 +1,4 @@
-# Static visual review — r26 through r29
+# Static visual review — r26 through r30
 
 All five images were directly inspected from [native run 50555583572](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50555583572), artifact `vm-evidence-50555583572-1-SzaVerify01`. The downloaded evidence ZIP has SHA-256 `55aa399886b5b4bf3f9fdf9e306938d7ad9e28f81eb922c60c8ac87944b9684c`. Paths below are relative to `guest-evidence/Standard`.
 
@@ -53,3 +53,17 @@ All five pictures were directly inspected from [run 50581680016](https://github.
 | Replacement Retro | `replacement-run-preset-retro-20261220-050459-074.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 Separate appearance review: **5/5 Pass**. Raw CSV observations remain unchanged. Still images do not qualify animation, physical displays, notification CPU, exact HWND reuse or the stages that did not run.
+
+## r30 repeat
+
+All five pictures were directly inspected from [run 50589628804](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50589628804). Retained archive `52953b2889214ec3be7e1884b5415300.zip` has SHA-256 `3914cd3b05871a84c6c52ce77167ebbcce38ea0b4c075f7114591560dedec99c`. Paths are relative to `guest-evidence/Standard/replacement/acceptance-results`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261220-062820-998.png` | Pass: Apps and clock loaded, separate Explorer taskbar, no startup placeholders or unwanted frame. |
+| Coexistence Glass | `coexistence-preset-glass-20261220-062900-465.png` | Pass: readable Apps/clock, rounded charcoal panel and wallpaper outside its inset corners. |
+| Coexistence Retro | `coexistence-preset-retro-20261220-062904-148.png` | Pass: square gray panel and readable classic controls above Explorer's separate taskbar. |
+| Replacement Glass | `replacement-run-preset-glass-20261220-063654-393.png` | Pass: rounded charcoal bottom panel, readable Apps/clock and no Explorer taskbar. |
+| Replacement Retro | `replacement-run-preset-retro-20261220-063657-891.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. The five original Inconclusive observations remain unchanged. Still images do not establish animation, mixed-DPI or physical GPU behavior. Tray, CPU and Shift failures remain software acceptance work.
