@@ -1,19 +1,19 @@
 {
-  "releaseTag": "acceptance-vm-2026-12-20-r27",
-  "artifact": "WindowManager-VM-acceptance-2026-12-20-r27.zip",
-  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-20-r27/WindowManager-VM-acceptance-2026-12-20-r27.zip",
-  "sha256": "b3766168cb9746ad470cc939c45d2b1f8e7f3cbf75c7290a95147102a53565b8",
-  "bytes": 384075003,
-  "ciRun": "50561828291",
-  "ciBuildCommit": "12b85daa0cbf9a41e1ee0b0927996e72c3166531",
+  "releaseTag": "acceptance-vm-2026-12-20-r28",
+  "artifact": "WindowManager-VM-acceptance-2026-12-20-r28.zip",
+  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-20-r28/WindowManager-VM-acceptance-2026-12-20-r28.zip",
+  "sha256": "265b28b7eaec05123fc3a5786f3843fccc986ad3fa5b90997e49f3ca0b5b9746",
+  "bytes": 384076926,
+  "ciRun": "50564406619",
+  "ciBuildCommit": "ea9f362ada2dfff78c4680becf223290d1b1a133",
   "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/93",
   "appArchive": {
-    "file": "SubZeroDev.WindowManager-0.1.0-ci.130-win-x64.zip",
-    "bytes": 115935931,
-    "sha256": "406fc88a4d0d08306d43032bde96c81e11fedf31ddc42d200122f571801718d4"
+    "file": "SubZeroDev.WindowManager-0.1.0-ci.136-win-x64.zip",
+    "bytes": 115935608,
+    "sha256": "609d8a1942782fbf06f13a7083c62a73bcabc1d2753d61ea1ba4d4fcb8e853f2"
   },
   "includes": [
-    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.130-win-x64.zip",
+    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.136-win-x64.zip",
     "artifacts/acceptance-artifacts.json",
     "docs/acceptance.md",
     "docs/budgets.md",
@@ -30,6 +30,7 @@
     "docs/acceptance/R16-RESULTS-2026-12-19.md",
     "docs/acceptance/SIGNIN-DRILL.md",
     "docs/acceptance/VISUAL-REVIEW-2026-12-19.md",
+    "docs/acceptance/VISUAL-REVIEW-2026-12-20.md",
     "docs/acceptance/VM-MANUAL.md",
     "docs/acceptance/VM-PROMPT.md",
     "docs/acceptance/VM-SCRIPTED.md",
@@ -1472,5 +1473,5 @@
     "tools/notification-fixture/probe/zh-TW/Microsoft.UI.Xaml.Phone.dll.mui"
   ],
   "purpose": "Public disposable-VM bootstrap bundle with the scripted acceptance suite; native acceptance remains open",
-  "bootstrapRevision": "acceptance-vm-2026-12-20-r27"
+  "bootstrapRevision": "acceptance-vm-2026-12-20-r28"
 }
