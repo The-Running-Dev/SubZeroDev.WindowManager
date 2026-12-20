@@ -26,21 +26,32 @@ function Assert-Phase([string]$expected) {
 $auto = Join-Path $install 'Invoke-AcceptanceAuto.ps1'
 # Passed explicitly: the pinned script cannot default it under Windows PowerShell's -File.
 $target = "-InstallDirectory `"$install`""
+function Install-Candidate {
+    $bootstrap = Join-Path $Context.PackagesDirectory 'bootstrap\Start-AcceptanceVM.ps1'
+    $bundle = Join-Path $Context.PackagesDirectory 'bundle\bundle.zip'
+    Invoke-Script 'install' $bootstrap "-BundlePath `"$bundle`" -InstallDirectory `"$install`" -NoLaunch"
+    $suite = Join-Path $install 'scenario-suite'
+    Expand-Archive -LiteralPath (Join-Path $Context.PackagesDirectory 'suite\suite.zip') -DestinationPath $suite -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -PathType Leaf)) {
+        throw 'The scenario acceptance suite is missing; refusing to run an older bundled suite.'
+    }
+    Copy-Item -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -Destination $auto -Force
+    Get-ChildItem -LiteralPath (Join-Path $suite 'acceptance') -File -Filter '*.ps1' | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $install 'acceptance') -Force
+    }
+}
 try {
     switch ($id) {
+        'power-prepare' {
+            Install-Candidate
+            foreach ($name in 'Common','Probes') { . (Join-Path $install "acceptance/$name.ps1") }
+            $null=Assert-DisposableVm -Acknowledged
+            if (-not (Test-ExplorerShell) -or @(Get-HostProcessIds).Count -or [string](Get-ShellRegistration) -like '*SubZeroDev.WindowManager*') {
+                throw 'Focused power checks require the restored clean Explorer checkpoint.'
+            }
+        }
         'coexistence' {
-            $bootstrap = Join-Path $Context.PackagesDirectory 'bootstrap\Start-AcceptanceVM.ps1'
-            $bundle = Join-Path $Context.PackagesDirectory 'bundle\bundle.zip'
-            Invoke-Script 'install' $bootstrap "-BundlePath `"$bundle`" -InstallDirectory `"$install`" -NoLaunch"
-            $suite = Join-Path $install 'scenario-suite'
-            Expand-Archive -LiteralPath (Join-Path $Context.PackagesDirectory 'suite\suite.zip') -DestinationPath $suite -Force
-            if (-not (Test-Path -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -PathType Leaf)) {
-                throw 'The scenario acceptance suite is missing; refusing to run an older bundled suite.'
-            }
-            Copy-Item -LiteralPath (Join-Path $suite 'Invoke-AcceptanceAuto.ps1') -Destination $auto -Force
-            Get-ChildItem -LiteralPath (Join-Path $suite 'acceptance') -File -Filter '*.ps1' | ForEach-Object {
-                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $install 'acceptance') -Force
-            }
+            Install-Candidate
             # -SnapshotTaken: the runner restored this disposable VM from its checkpoint.
             Invoke-Script $id $auto "-ConfirmDisposableVm -IncludeReplacement -SnapshotTaken -ExternalSignIn $target"
             Assert-Phase 'replacement-run'
@@ -65,4 +76,4 @@ finally {
 }
 
 . (Join-Path $install 'scenario-suite/summary.ps1')
-Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $id
+if ($id -ne 'power-prepare') { Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $id }

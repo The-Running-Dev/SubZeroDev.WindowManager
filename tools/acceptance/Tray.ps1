@@ -90,13 +90,13 @@ public static class WmNativeAppBar {
 function Invoke-ProbeNativeIndicatorSettings {
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Settings-link acceptance requires replacement mode.' }
     foreach ($indicator in @(
-        @{ label='Online'; alternate='Offline|Limited'; link='Network settings'; page='Network' },
-        @{ label='No audio'; alternate='Muted|[0-9]+%'; link='Sound settings'; page='Sound' }
+        @{ label='Network'; link='Network settings'; page='Network' },
+        @{ label='Volume'; link='Sound settings'; page='Sound' }
     )) {
         Close-OpenPopups
         $button=$null
         foreach ($panel in @(Get-HostWindows | Where-Object Title -like 'SubZeroDev.WindowManager panel*')) {
-            $button=Get-UiaItems $panel.Handle | Where-Object { $_.Type -eq 'Button' -and ($_.Name -eq $indicator.label -or $_.Name -match ('^('+$indicator.alternate+')$')) } | Select-Object -First 1
+            $button=Get-UiaItems $panel.Handle | Where-Object { $_.Type -eq 'Button' -and $_.Name -eq $indicator.label } | Select-Object -First 1
             if ($button) { break }
         }
         if (-not $button) { throw ('The real '+$indicator.page+' indicator was not found.') }

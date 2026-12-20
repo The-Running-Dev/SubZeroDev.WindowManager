@@ -8,7 +8,8 @@ usable locally with Invoke-VmScenario.ps1 or as the reusable workflow input arti
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$BundlePath
+    [string]$BundlePath,
+    [ValidateSet('Full','Power')][string]$Scenario = 'Full'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -40,7 +41,8 @@ if ($actual -ne $pin.sha256 -or (Get-Item -LiteralPath $target).Length -ne $pin.
     throw "Candidate verification failed. Expected SHA256 $($pin.sha256), got $actual. Nothing was executed."
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-AcceptanceVM.ps1') -Destination (Join-Path $output 'artifacts/Start-AcceptanceVM.ps1')
-Copy-Item -LiteralPath (Join-Path $root 'windows-vm.json') -Destination (Join-Path $output 'windows-vm.json')
+$scenarioFile = if ($Scenario -eq 'Power') { 'windows-vm-power.json' } else { 'windows-vm.json' }
+Copy-Item -LiteralPath (Join-Path $root $scenarioFile) -Destination (Join-Path $output 'windows-vm.json')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/windowmanager.ps1') -Destination (Join-Path $output 'tools/automation/windowmanager.ps1')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/notification-trust.ps1') -Destination (Join-Path $output 'tools/automation/notification-trust.ps1')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'automation/fresh-signin.ps1') -Destination (Join-Path $output 'tools/automation/fresh-signin.ps1')

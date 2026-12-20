@@ -26,6 +26,14 @@ if ($power.Count -ne 5 -or @($power | Where-Object { -not $_.FreshSignIn -or $_.
 foreach ($package in $scenario.Packages.PSObject.Properties) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $package.Value) -PathType Leaf)) { throw "Missing package $($package.Name)." }
 }
+$powerOptions = @{ OutputDirectory=(Join-Path $temp 'power'); BundlePath=(Join-Path $stage 'artifacts/bundle.zip'); Scenario='Power' }
+$powerPath = & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') @powerOptions
+$focused = Get-Content -LiteralPath $powerPath -Raw | ConvertFrom-Json
+if (($focused.Steps.Id -join ',') -ne 'power-prepare,power-lock,power-signout,power-restart,power-shutdown,power-final' -or
+    $focused.Steps[0].Script -ne 'tools/automation/windowmanager.ps1' -or
+    (($focused.Steps | Select-Object -Skip 1 | ConvertTo-Json -Depth 10) -ne ($power | ConvertTo-Json -Depth 10))) {
+    throw 'The focused scenario must retain the actual power checks and transitions.'
+}
 function Expect-Failure([scriptblock]$Action, [string]$Message) {
     try { & $Action | Out-Null } catch {
         if ($_.Exception.Message -like "*$Message*") { return }
