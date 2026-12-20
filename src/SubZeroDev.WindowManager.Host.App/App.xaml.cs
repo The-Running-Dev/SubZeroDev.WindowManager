@@ -237,7 +237,17 @@ public sealed partial class App : Application
             _trayHost = TrayHost.Start(hooked, line => log.Write(
                 line.StartsWith("TaskbarTraceStarted:", StringComparison.Ordinal) ? LogLevel.Info : LogLevel.Warning, "tray", line),
                 new TrayAppBars(monitors, workArea, PrimaryTaskbar));
-            _trayHost.IconsChanged += (_, _) => feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
+            var traceTray = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+            var trayPublishes = 0;
+            _trayHost.IconsChanged += (_, _) =>
+            {
+                var snapshot = TrayFeed.Snapshot(_trayHost.Icons);
+                feeds.PublishHost(TrayFeed.FeedId, snapshot);
+                if (traceTray && Interlocked.Increment(ref trayPublishes) <= 256)
+                {
+                    log.Write(LogLevel.Info, "tray", $"TrayFeedPublished {snapshot.ToJsonString()}");
+                }
+            };
             feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
             feeds.PublishHost(DoNotDisturbFeed.FeedId, DoNotDisturbFeed.Snapshot(false));
 

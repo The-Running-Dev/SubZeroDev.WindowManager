@@ -27,6 +27,7 @@ function Close-OpenPopups {}
 function Get-HostWindows { [pscustomobject]@{Title='SubZeroDev.WindowManager panel';Handle=50} }
 function Find-UiaItem {
     param($Handle,$NameLike)
+    if ($global:wmPowerTest.FocusLost -and $Handle -eq 51) {return}
     if ($global:wmPowerTest.NoConfirmation -and $NameLike -like '*now?*') {return}
     if ($Handle -eq 51) {
         $clicks=@($global:wmPowerTest.Events | Where-Object { $_ -eq 'click' }).Count
@@ -57,19 +58,29 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
     function New-ScheduledTaskSettingsSet { param($ExecutionTimeLimit,[switch]$AllowStartIfOnBatteries,[switch]$DontStopIfGoingOnBatteries) return 'settings' }
     function New-ScheduledTaskAction { param($Execute,$Argument) [pscustomobject]@{Execute=$Execute;Argument=$Argument} }
     function Register-ScheduledTask { param($TaskName,$Action,$Principal,$Settings) $global:wmPowerTest.Task=$Action; $global:wmPowerTest.Events.Add('register') }
-    function Start-ScheduledTask { param($TaskName) $global:wmPowerTest.Events.Add('start') }
+    function Start-ScheduledTask {
+        param($TaskName)
+        # A newly started interactive process can dismiss an already open popup.
+        $global:wmPowerTest.FocusLost=@($global:wmPowerTest.Events | Where-Object { $_ -eq 'click' }).Count -gt 0
+        $global:wmPowerTest.Events.Add('start')
+        if (-not $global:wmPowerTest.NoWorker) { [IO.File]::WriteAllText((Join-Path $output 'power-worker-ready'),'ready') }
+    }
     function Unregister-ScheduledTask { param($TaskName,[switch]$Confirm) $global:wmPowerTest.Events.Add('unregister') }
     try {
-        foreach ($case in 'signout','restart','shutdown','delayed-menu','delayed-confirmation','missing-confirmation','lock','never-locks','final') {
-            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks');DelayMenu=($case -eq 'delayed-menu');DelayConfirm=($case -eq 'delayed-confirmation');MenuReads=0;ConfirmReads=0}
-            $id=if($case -in 'missing-confirmation','delayed-menu','delayed-confirmation') {'power-signout'} elseif($case -eq 'never-locks') {'power-lock'} else {'power-' + $case}
+        foreach ($case in 'signout','restart','shutdown','delayed-menu','delayed-confirmation','missing-confirmation','missing-worker','lock','never-locks','final') {
+            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;FocusLost=$false;NoWorker=($case -eq 'missing-worker');NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks');DelayMenu=($case -eq 'delayed-menu');DelayConfirm=($case -eq 'delayed-confirmation');MenuReads=0;ConfirmReads=0}
+            $id=if($case -in 'missing-confirmation','missing-worker','delayed-menu','delayed-confirmation') {'power-signout'} elseif($case -eq 'never-locks') {'power-lock'} else {'power-' + $case}
             $output=Join-Path $powerScratch $case
             [IO.Directory]::CreateDirectory($output) | Out-Null
             $failure=$null
             try { & $hook -Context ([pscustomobject]@{Step=[pscustomobject]@{Id=$id};OutputPath=$output}) }
             catch { $failure=$_.Exception.Message }
+            if ($case -eq 'missing-worker') {
+                if ($failure -ne 'The independent power worker did not become ready.' -or -not (Test-Path (Join-Path $output 'transition-cancel')) -or $global:wmPowerTest.Events.Contains('click')) {throw 'An unready worker must cancel before opening the menu.'}
+                continue
+            }
             if ($case -eq 'missing-confirmation') {
-                if ($failure -ne 'The real confirmation menu did not appear.' -or $global:wmPowerTest.Task) {throw 'A missing confirmation must fail before scheduling a power action.'}
+                if ($failure -ne 'The real confirmation menu did not appear.' -or -not (Test-Path (Join-Path $output 'transition-cancel')) -or (Test-Path (Join-Path $output 'transition-ready.json'))) {throw 'A missing confirmation must cancel the worker without releasing a power action.'}
                 continue
             }
             if ($case -eq 'never-locks') {
@@ -91,13 +102,13 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
             if ($case -eq 'delayed-menu' -and $global:wmPowerTest.MenuReads -lt 3) {throw 'Did not wait for the real menu contents.'}
             if ($case -eq 'delayed-confirmation' -and $global:wmPowerTest.ConfirmReads -lt 4) {throw 'Did not wait for every confirmation control.'}
             if ($intent.Action -cne $expected -or $intent.Identity.sid -ne 'SID' -or $global:wmPowerTest.Final) {throw 'Wrong identity/action or premature aggregate failure.'}
-            if (($global:wmPowerTest.Events -join ',') -notlike 'registration:off,guardian,click,click,register,start,observation:*:Pass') {throw 'Power preparation must restore safe registration, open the real confirmation and defer its final click.'}
+            if (($global:wmPowerTest.Events -join ',') -notlike 'registration:off,guardian,register,start,click,click,observation:*:Pass') {throw 'Start the ready worker before opening the real confirmation and defer its final click.'}
             if ($global:wmPowerTest.Task.Execute -ne 'powershell.exe' -or $global:wmPowerTest.Task.Argument -notlike '*-WindowStyle Hidden*' -or $global:wmPowerTest.Task.Argument -notlike '*-File*invoke-power.ps1*') {throw 'Independent worker must be staged without stealing confirmation focus.'}
             # Run the exact generated worker after the host handshake, with APIs
             # still mocked. Its receipt must be written before the final click.
             [IO.File]::WriteAllText((Join-Path $output 'transition-go'),'go')
             $label=switch($expected) {'SignOut' {'Sign out'} 'Restart' {'Restart'} 'Shutdown' {'Shut down'}}
-            & (Join-Path $output 'invoke-power.ps1') -Install $install -OutputPath $output -TaskName 'mock' -Popup 51 -Label $label -Action $expected
+            & (Join-Path $output 'invoke-power.ps1') -Install $install -OutputPath $output -TaskName 'mock'
             $receipt=Get-Content (Join-Path $output 'transition-click.json') -Raw | ConvertFrom-Json
             if ($receipt.Action -cne $expected -or ($global:wmPowerTest.Events | Select-Object -Last 2) -join ',' -ne 'unregister,click') {throw 'Worker did not unregister and invoke the prepared control.'}
         }
@@ -120,7 +131,7 @@ function Start-Process {
     return $process
 }
 '@ | Add-Content -LiteralPath (Join-Path $install 'acceptance/Common.ps1')
-        $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Started=$false;FlagReads=0;NeverLocks=$false;NoConfirmation=$false;Final=$false;DelayMenu=$false;DelayConfirm=$false}
+        $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Started=$false;FocusLost=$false;FlagReads=0;NeverLocks=$false;NoConfirmation=$false;Final=$false;DelayMenu=$false;DelayConfirm=$false}
         $output=Join-Path $powerScratch 'startup-dependencies'
         [IO.Directory]::CreateDirectory($output) | Out-Null
         & $hook -Context ([pscustomobject]@{Step=[pscustomobject]@{Id='power-lock'};OutputPath=$output})

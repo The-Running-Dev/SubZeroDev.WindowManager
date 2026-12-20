@@ -75,44 +75,27 @@ function Invoke-ProbePower($Context) {
     # Keep the next boot safe even if a later probe fails.
     Invoke-SignInRegistration off
     $null=Start-RecoveryGuardian
-    $popup=Open-AcceptancePowerMenu
-    $button=Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $label }
-    if (-not $button) {
-        $null=Save-Screen ($Context.Step.Id+'-missing-item')
-        $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-item')
-        throw "Missing $label menu item."
-    }
-    $point=Get-Center $button; Click-At -X $point.X -Y $point.Y
-    # The original menu also contains $label. Wait for the complete confirmation,
-    # rather than accepting that old control before the view update arrives.
-    $confirmation=Wait-Until -TimeoutMs 5000 -Condition {
-        $question=Find-UiaItem -Handle $popup.Handle -NameLike ($label + ' now?*')
-        $confirm=Find-UiaItem -Handle $popup.Handle -NameLike $label
-        $cancel=Find-UiaItem -Handle $popup.Handle -NameLike 'Cancel'
-        if ($question -and $confirm -and $cancel) { return $true }
-    }
-    if (-not $confirmation) {
-        $null=Save-Screen ($Context.Step.Id+'-missing-confirmation')
-        $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-confirmation')
-        throw 'The real confirmation menu did not appear.'
-    }
-    $shot=Save-Screen $Context.Step.Id
-    $dump=Save-UiaDump $popup.Handle $Context.Step.Id
     $taskName='WM-ACC-power-' + [guid]::NewGuid().ToString('N')
     $workerPath=Join-Path $Context.OutputPath 'invoke-power.ps1'
-    # Start a separate task: ending the completed hook must not kill the worker.
+    # Start and settle the independent worker before opening a light-dismiss popup.
+    # Starting an interactive process after confirmation can take its focus.
     $worker=@'
-param([string]$Install,[string]$OutputPath,[string]$TaskName,[long]$Popup,[string]$Label,[string]$Action)
+param([string]$Install,[string]$OutputPath,[string]$TaskName)
 $ErrorActionPreference='Stop'
 try {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
     . (Join-Path $Install 'acceptance/Common.ps1')
     $null=Assert-DisposableVm -Acknowledged
+    [IO.File]::WriteAllText((Join-Path $OutputPath 'power-worker-ready'),'ready')
     $timer=[Diagnostics.Stopwatch]::StartNew()
     while (-not (Test-Path -LiteralPath (Join-Path $OutputPath 'transition-go'))) {
+        if (Test-Path -LiteralPath (Join-Path $OutputPath 'transition-cancel')) { return }
         if ($timer.Elapsed.TotalSeconds -gt 180) {throw 'Host never released the power action.'}
         Start-Sleep -Milliseconds 100
     }
+    if (Test-Path -LiteralPath (Join-Path $OutputPath 'transition-cancel')) { return }
+    $intent=Get-Content -LiteralPath (Join-Path $OutputPath 'transition-ready.json') -Raw | ConvertFrom-Json
+    $Popup=[long]$intent.Popup; $Label=[string]$intent.Label; $Action=[string]$intent.Action
     $button=Find-UiaItem -Handle $Popup -NameLike $Label
     $question=Find-UiaItem -Handle $Popup -NameLike ($Label + ' now?*')
     if (-not $button -or -not $question) {throw 'Power confirmation changed before release.'}
@@ -122,13 +105,44 @@ try {
 } catch { $_.Exception.ToString() | Set-Content -LiteralPath (Join-Path $OutputPath 'transition-error.txt'); exit 1 }
 '@
     [IO.File]::WriteAllText($workerPath,$worker,$script:AccUtf8)
-    $arguments='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Install "{1}" -OutputPath "{2}" -TaskName "{3}" -Popup {4} -Label "{5}" -Action "{6}"' -f $workerPath,$script:Acc.Install,$Context.OutputPath,$taskName,$popup.Handle,$label,$action
+    $arguments='-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Install "{1}" -OutputPath "{2}" -TaskName "{3}"' -f $workerPath,$script:Acc.Install,$Context.OutputPath,$taskName
     $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
     $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName $taskName -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments) -Principal $principal -Settings $settings | Out-Null
-    try { Start-ScheduledTask -TaskName $taskName }
-    catch { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false; throw }
-    @{Action=$action;Identity=(Get-AcceptanceSignInIdentity);Prepared=[datetimeoffset]::UtcNow.ToString('o')} |
-        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Context.OutputPath 'transition-ready.json') -Encoding UTF8
-    Add-Observation 'S21.6' ($Context.Step.Id + '-confirmation') Pass 'Real Power menu and confirmation are visible; shared runner must separately prove the requested session/power transition.' @($shot,$dump)
+    try {
+        Start-ScheduledTask -TaskName $taskName
+        if (-not (Wait-Until -TimeoutMs 15000 -Condition { Test-Path -LiteralPath (Join-Path $Context.OutputPath 'power-worker-ready') })) {
+            throw 'The independent power worker did not become ready.'
+        }
+        $popup=Open-AcceptancePowerMenu
+        $button=Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $label }
+        if (-not $button) {
+            $null=Save-Screen ($Context.Step.Id+'-missing-item')
+            $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-item')
+            throw "Missing $label menu item."
+        }
+        $point=Get-Center $button; Click-At -X $point.X -Y $point.Y
+        # The original menu also contains $label. Wait for the complete confirmation,
+        # rather than accepting that old control before the view update arrives.
+        $confirmation=Wait-Until -TimeoutMs 5000 -Condition {
+            $question=Find-UiaItem -Handle $popup.Handle -NameLike ($label + ' now?*')
+            $confirm=Find-UiaItem -Handle $popup.Handle -NameLike $label
+            $cancel=Find-UiaItem -Handle $popup.Handle -NameLike 'Cancel'
+            if ($question -and $confirm -and $cancel) { return $true }
+        }
+        if (-not $confirmation) {
+            $null=Save-Screen ($Context.Step.Id+'-missing-confirmation')
+            $null=Save-UiaDump $popup.Handle ($Context.Step.Id+'-missing-confirmation')
+            throw 'The real confirmation menu did not appear.'
+        }
+        $shot=Save-Screen $Context.Step.Id
+        $dump=Save-UiaDump $popup.Handle $Context.Step.Id
+        @{Action=$action;Popup=$popup.Handle;Label=$label;Identity=(Get-AcceptanceSignInIdentity);Prepared=[datetimeoffset]::UtcNow.ToString('o')} |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Context.OutputPath 'transition-ready.json') -Encoding UTF8
+        Add-Observation 'S21.6' ($Context.Step.Id + '-confirmation') Pass 'Real Power menu and confirmation are visible; shared runner must separately prove the requested session/power transition.' @($shot,$dump)
+    } catch {
+        [IO.File]::WriteAllText((Join-Path $Context.OutputPath 'transition-cancel'),'cancel')
+        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        throw
+    }
 }

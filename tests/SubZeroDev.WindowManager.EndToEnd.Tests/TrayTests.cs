@@ -30,6 +30,30 @@ public sealed class TrayTests
     private static readonly TimeSpan Startup = TimeSpan.FromSeconds(30);
 
     [Fact]
+    public async Task S19_1_an_icon_added_after_two_existing_icons_reaches_the_rendered_list()
+    {
+        HostRun.RequireDesktop();
+        using var run = Start();
+        var status = await run.WaitForAsync(Live, Startup);
+        using var client = TrayClient.Open((string)status["tray"]!["className"]!);
+        foreach (var id in new uint[] { 1, 2, 3 })
+        {
+            Assert.Equal(1, client.Notify(Add, id, MessageFlag | IconFlag | TipFlag, $"Native-like {id}"));
+            status = await run.WaitForAsync(s => Item(s, client.Key(id)) is not null, TimeSpan.FromSeconds(5));
+            foreach (var existing in Enumerable.Range(1, (int)id))
+            {
+                Assert.Equal($"Native-like {existing}", (string?)Item(status, client.Key((uint)existing))?["tooltip"]);
+            }
+        }
+
+        Assert.Equal(1, client.Notify(Delete, 2, 0));
+        status = await run.WaitForAsync(s => Item(s, client.Key(2)) is null, TimeSpan.FromSeconds(5));
+        Assert.NotNull(Item(status, client.Key(1)));
+        Assert.NotNull(Item(status, client.Key(3)));
+        Assert.Equal(0, await run.StopAsync());
+    }
+
+    [Fact]
     public async Task S19_1_an_icon_is_added_changed_and_deleted_on_the_panel()
     {
         HostRun.RequireDesktop();

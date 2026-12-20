@@ -66,6 +66,8 @@ public sealed class SurfaceManager : ISurfaceManager
     private readonly IWindowModel? _windows;
     private readonly List<PanelWindow> _panels = [];
     private readonly Dictionary<Guid, ContributionView> _views = [];
+    private readonly bool _traceTray = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+    private int _trayRenders;
     private bool _initialViewsReported;
     private readonly Dictionary<(string Plugin, string Popup), PopupWindow> _popups = [];
     private readonly Lock _pendingGate = new();
@@ -1062,7 +1064,12 @@ public sealed class SurfaceManager : ISurfaceManager
         {
             if (_views.TryGetValue(instanceId, out var view))
             {
-                view.Render(_contributions.Describe(instanceId));
+                var snapshot = _contributions.Describe(instanceId);
+                view.Render(snapshot);
+                if (_traceTray && view.PluginId == "subzerodev.tray" && ++_trayRenders <= 256)
+                {
+                    _log.Write(LogLevel.Info, "tray", $"TraySurfaceRendered instance={instanceId} items={snapshot?.State.GetValueOrDefault("items")?.ToJsonString()} controls={view.InteractiveElements().Count}");
+                }
                 ReportInitialViews();
             }
         }

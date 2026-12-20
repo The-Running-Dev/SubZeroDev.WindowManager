@@ -127,7 +127,18 @@ public sealed class IndicatorsPlugin : Plugin
         // Use the Windows URI activation API directly, including its refusal result.
         if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(uri)))
         {
-            throw new InvalidOperationException($"Windows refused to open {uri}.");
+            // Activate Settings itself if the URI broker cannot serve a replacement
+            // shell. Pass the original URI so the requested page is preserved.
+            var manager = (SettingsActivation.IApplicationActivationManager)new SettingsActivation.ApplicationActivationManager();
+            try
+            {
+                SettingsActivation.CoAllowSetForegroundWindow(manager, 0);
+                manager.ActivateApplication(SettingsActivation.AppId, uri, 0, out _);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(manager);
+            }
         }
     }
 
