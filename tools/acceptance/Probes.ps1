@@ -5,7 +5,7 @@
 # Windows PowerShell 5.1 compatible.
 
 function Get-HostWindows { param([switch] $IncludeHidden)
-    $ids = Get-HostProcessIds
+    $ids = @(Get-HostProcessIds)
     if (-not $ids.Count) { return @() }
     return @(Get-TopWindows -ProcessId $ids -IncludeHidden:$IncludeHidden)
 }
@@ -20,10 +20,10 @@ function Format-HostWindowList {
 function Get-PopupWindows { @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager popup*' }) }
 
 function Wait-PopupOpen { param([int] $TimeoutMs = 3000) Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { Get-PopupWindows | Select-Object -First 1 } }
-function Wait-PopupClosed { param([int] $TimeoutMs = 3000) [bool](Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { -not (Get-PopupWindows).Count }) }
+function Wait-PopupClosed { param([int] $TimeoutMs = 3000) [bool](Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { -not @(Get-PopupWindows).Count }) }
 
 function Close-OpenPopups {
-    for ($i = 0; $i -lt 3 -and (Get-PopupWindows).Count; $i++) { Send-KeyTap ESC; Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 3 -and @(Get-PopupWindows).Count; $i++) { Send-KeyTap ESC; Start-Sleep -Milliseconds 250 }
 }
 
 # ------------------------------------------------------------------------------ Coexistence

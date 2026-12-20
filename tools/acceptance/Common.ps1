@@ -446,7 +446,7 @@ function Start-WindowManager {
         if ($p.WaitForExit(4000)) { return [pscustomobject]@{ Ready = $false; Reason = ('guardian exited with ' + $p.ExitCode); Since = $since } }
     }
     $window = Wait-Until -TimeoutMs $ReadyTimeoutMs -PollMs 250 -Condition {
-        $ids = Get-HostProcessIds
+        $ids = @(Get-HostProcessIds)
         if ($ids.Count) { Get-TopWindows -ProcessId $ids | Where-Object { $_.Title -like 'SubZeroDev.WindowManager*' } | Select-Object -First 1 }
     }
     if (-not $window) { return [pscustomobject]@{ Ready = $false; Reason = "no host window within $ReadyTimeoutMs ms"; Since = $since } }

@@ -74,6 +74,7 @@ try {
     if (-not $state.Removed -or $state.Started.Count -ne 2 -or $state.Unregistered.Count -ne 2) { throw 'Profiler tasks/session were not cleaned up.' }
     if ($state.Collector.Argument -notlike '*MaxCollectSec:210*' -or $state.Collector.Argument -notlike '*NoGui*') { throw 'Kernel collection was not bounded/headless.' }
     if ($state.Report -notlike '*SubZeroDev.WindowManager.Plugins.Notifications*GreatestMSec*') { throw 'Report did not select production notification CPU stacks.' }
-    if (@(Get-Content (Join-Path $output 'cpu.json') -Raw | ConvertFrom-Json).Count -ne 14) { throw 'Actual standard-user entry point did not collect every CPU sample.' }
+    $samples=Get-Content (Join-Path $output 'cpu.json') -Raw | ConvertFrom-Json
+    if (@($samples).Count -ne 14) { throw 'Actual standard-user entry point did not collect every CPU sample.' }
     Write-Host 'Kernel CPU profiler entry point checks passed.'
 } finally { $env:LOCALAPPDATA=$originalLocal }

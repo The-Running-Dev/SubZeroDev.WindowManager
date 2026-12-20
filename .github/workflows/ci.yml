@@ -58,9 +58,15 @@ jobs:
           & tools/tests/Test-AutomationAcceptance.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & tools/tests/Test-NotificationBaseline.ps1
+          & tools/tests/Test-GuestCpuTrace.ps1
+          & tools/tests/Test-FocusedNative.ps1
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-AutomationAcceptance.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-NotificationBaseline.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-GuestCpuTrace.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-FocusedNative.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native taskbar diagnostic and check usage entry point
         shell: pwsh
