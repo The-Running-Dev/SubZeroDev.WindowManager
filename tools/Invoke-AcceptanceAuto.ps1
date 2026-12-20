@@ -308,9 +308,12 @@ function Complete-Run {
 
 function Invoke-AbortRun {
     $null = Initialize-Acceptance -Install $install -Results $results -Stage 'abort'
+    # Windows can restart the registered shell when its application runtime
+    # exits. Unregister before releasing that runtime during final cleanup.
+    $off = Invoke-Guardian @('--shell', 'off') 'abort-shell-off'
+    if ($off.ExitCode -ne 0) { throw "Abort could not unregister the shell: $($off.ExitCode)." }
     Stop-WindowManager
     Restore-AcceptanceDesktopLayout
-    $off = Invoke-Guardian @('--shell', 'off') 'abort-shell-off'
     Remove-ResumeTask
     Remove-TaskbarTraceVariable
     $state = Read-State

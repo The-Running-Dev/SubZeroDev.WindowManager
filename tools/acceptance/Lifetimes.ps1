@@ -94,7 +94,7 @@ function Invoke-ProbeWindowLifetimes {
     } finally {
         [IO.File]::WriteAllText($control, 'stop', $script:AccUtf8)
         if ($process -and -not $process.WaitForExit(5000)) { Stop-Process -Id $process.Id -Force }
-        Stop-WindowManager
+        Stop-WindowManager -PreserveShellRuntime
         if (Test-Path -LiteralPath $feed) { Copy-Item -LiteralPath $feed -Destination (Join-Path $script:Acc.Results 'window-lifetimes-feed.jsonl') -Force }
         [IO.File]::WriteAllBytes($layoutPath, $original)
         if ($settingsExisted) { [IO.File]::WriteAllBytes($settingsPath, $originalSettings) }

@@ -141,6 +141,31 @@ Pass 'actual shutdown entry point waits for both peers and drains a late Guardia
 }
 Pass 'actual fixture restart preserves the broker while final shutdown still releases it.'
 
+& {
+    $abort = $asts[(Join-Path $tools 'Invoke-AcceptanceAuto.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-AbortRun' }, $true)
+    Invoke-Expression $abort.Extent.Text
+    function Initialize-Acceptance { param($Install,$Results,$Stage) }
+    function Invoke-Guardian {
+        param($Arguments,$Label)
+        Assert-Equal ($Arguments -join ' ') '--shell off' 'abort unregisters the shell'
+        $script:abortEvents += 'off'
+        [pscustomobject]@{ ExitCode=$script:abortExit }
+    }
+    function Stop-WindowManager { $script:abortEvents += 'stop' }
+    function Restore-AcceptanceDesktopLayout { $script:abortEvents += 'layout' }
+    function Remove-ResumeTask { }
+    function Remove-TaskbarTraceVariable { }
+    function Read-State { }
+    function Save-State { param($State) throw 'No state was returned.' }
+    foreach ($exit in 0,4) {
+        $script:abortExit=$exit; $script:abortEvents=@(); $failed=$false
+        try { Invoke-AbortRun } catch { $failed=$true }
+        Assert-Equal $failed ($exit -ne 0) 'abort rejects failed unregistration'
+        Assert-Equal ($script:abortEvents -join ',') $(if ($exit -eq 0) { 'off,stop,layout' } else { 'off' }) 'abort releases the runtime only after successful unregistration'
+    }
+}
+Pass 'actual abort unregisters before runtime release and stops if unregistration fails.'
+
 # Exercise the actual fixture setup and rollback on isolated files. No native
 # input or host is involved, and an existing layout must survive byte for byte.
 . (Join-Path $modules 'Extended.ps1')
@@ -705,7 +730,11 @@ Pass 'Get-ClickablePoint avoids windows above the target.'
     $bytes = [Text.Encoding]::UTF8.GetBytes("{`r`n  `"schemaVersion`": 1, `"activePreset`": `"subzerodev.default`"`r`n}")
     $before = $env:SUBZERODEV_WM_HOST_EXE
     function Wait-Until { param($Condition,$TimeoutMs,$PollMs) & $Condition }
-    function Stop-WindowManager { $script:Live=$false }
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'recovery fixtures retain the registered shell runtime between Guardian starts'
+        $script:Live=$false
+    }
     function Start-RecoveryGuardian {
         $script:Live=$true; $script:Shell=$false
         $p = [pscustomobject]@{ Id=42; ExitCode=0 }
@@ -724,7 +753,18 @@ Pass 'Get-ClickablePoint avoids windows above the target.'
         if ($Key -eq 'R') { $script:Live=$false; $script:Shell=$true }
     }
     function Get-TopWindows { param($ProcessId,$TitleLike) [pscustomobject]@{ Handle=99 } }
-    function Find-UiaItem { param($Handle,$NameLike) [pscustomobject]@{ Left=0; Right=10; Top=0; Bottom=10; Name=$NameLike } }
+    function Set-ForegroundByClick {
+        param($Window)
+        if (($Window.Handle -eq 99 -and $script:Case -eq 'settings-covered') -or
+            ($Window.Handle -eq 77 -and $script:Case -eq 'dialog-covered')) { return $false }
+        $script:RecoveryForeground=$Window.Handle
+        return $true
+    }
+    function Find-UiaItem {
+        param($Handle,$NameLike)
+        Assert-Equal $script:RecoveryForeground $Handle 'real recovery input requires its window in foreground'
+        [pscustomobject]@{ Left=0; Right=10; Top=0; Bottom=10; Name=$NameLike }
+    }
     function Get-Center { param($Rect) $script:Clicked=$Rect.Name; [pscustomobject]@{ X=5; Y=5 } }
     function Click-At { param($X,$Y) if ($script:Clicked -eq 'Use as my shell') { $script:Registered=$false } }
     function Get-ShellRegistration { if ($script:Registered) { 'SubZeroDev.WindowManager.exe --mode replacement' } else { 'explorer.exe' } }
@@ -748,8 +788,9 @@ Pass 'Get-ClickablePoint avoids windows above the target.'
         return $p
     }
     try {
-        foreach ($case in @('normal','missing-dialog','no-shell','wrong-missing-exit','shift-error')) {
+        foreach ($case in @('normal','settings-covered','dialog-covered','missing-dialog','no-shell','wrong-missing-exit','shift-error')) {
             $script:Case=$case; $script:Registered=$true; $script:Held=$false; $script:Shell=$false
+            $script:RecoveryForeground=0
             $script:RecoveryVerdicts=@{}
             [IO.File]::WriteAllBytes($path,$bytes)
             $env:SUBZERODEV_WM_HOST_EXE='original-host-override'
@@ -841,7 +882,10 @@ Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign nat
     foreach ($directory in @($source,(Split-Path $layout -Parent),$script:Acc.Results)) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
     [IO.File]::WriteAllText((Join-Path $source 'WindowLifetimeProbe.exe'),'mock')
     $bytes = [Text.Encoding]::UTF8.GetBytes('{"panels":[{"zones":{"end":[]}}]}')
-    function Stop-WindowManager { }
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'window-lifetime fixture cleanup retains the shell runtime for restart'
+    }
     function Restart-AcceptanceShell { $script:Restarts++ }
     function Get-HostProcessIds { if ($script:LifetimeCase -eq 'host-changed' -and $script:ObserverRestarted) { 2 } else { 1 } }
     function Start-Process {
@@ -984,7 +1028,10 @@ Pass 'Notification switch entry point checks production UI and restores explicit
     $script:Acc = @{ Install=$scratch; Results=$scratch }
     function Test-Path { param($LiteralPath) $true }
     function Start-FixtureWindow { [pscustomobject]@{ Handle=123; ProcessId=88 } }
-    function Stop-WindowManager { }
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'native cloaking fixture retains the registered shell runtime'
+    }
     function Get-Process { param($Name,$ErrorAction) }
     function Stop-Fixtures { $script:CloakCleaned++ }
     function Restart-AcceptanceShell { $script:CloakRestarted++ }

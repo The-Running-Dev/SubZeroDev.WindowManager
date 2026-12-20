@@ -182,7 +182,7 @@ function Invoke-ProbeShellRoleCloaking {
     $process = $null
     try {
         $target = Start-FixtureWindow 'WM-ACC-CLOAK'
-        Stop-WindowManager
+        Stop-WindowManager -PreserveShellRuntime
         if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Shell-role qualification requires Explorer to be absent.' }
         $arguments = "$($target.Handle) $($target.ProcessId) `"$output`""
         $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -ArgumentList $arguments -WindowStyle Hidden -PassThru

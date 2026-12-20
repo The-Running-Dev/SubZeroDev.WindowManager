@@ -32,7 +32,7 @@ function Invoke-ProbeRecovery {
     $settings | Add-Member -NotePropertyName restartPolicy -NotePropertyValue ([pscustomobject]@{ maxRestarts = 0; windowSeconds = 300 }) -Force
     try {
         [IO.File]::WriteAllText($path, ($settings | ConvertTo-Json -Depth 30), $script:AccUtf8)
-        Stop-WindowManager
+        Stop-WindowManager -PreserveShellRuntime
         $since = [DateTimeOffset]::UtcNow
         $guardian = Start-RecoveryGuardian
         $bindings = Wait-Until -TimeoutMs 15000 -Condition {
@@ -44,6 +44,7 @@ function Invoke-ProbeRecovery {
         Send-Chord @('CTRL', 'ALT') 'S'
         $window = Wait-Until -TimeoutMs 15000 -Condition { Get-TopWindows -ProcessId @(Get-HostProcessIds) -TitleLike 'SubZeroDev.WindowManager settings' | Select-Object -First 1 }
         if (-not $window) { throw 'The real Settings command did not open its window.' }
+        if (-not (Set-ForegroundByClick $window)) { throw 'The real Settings window could not take foreground before the Appearance click.' }
         $page = Find-UiaItem -Handle $window.Handle -NameLike 'Appearance page'
         if (-not $page) { throw 'The Appearance page is missing.' }
         $point = Get-Center $page; Click-At -X $point.X -Y $point.Y
@@ -74,6 +75,7 @@ function Invoke-ProbeRecovery {
         $shot = Save-Screen 'recovery-spent-budget-before-dismiss'
         if (-not $dialog) { throw 'The real exhausted-budget path did not restore Explorer and show its recovery dialog.' }
         $dump = Save-UiaDump $dialog.Handle 'recovery-spent-budget'
+        if (-not (Set-ForegroundByClick $dialog)) { throw 'The recovery dialog could not take foreground above the restored desktop.' }
         $ok = Find-UiaItem -Handle $dialog.Handle -NameLike 'OK'
         if (-not $ok) { throw 'The recovery dialog has no accessible OK button.' }
         $point = Get-Center $ok; Click-At -X $point.X -Y $point.Y
@@ -82,7 +84,7 @@ function Invoke-ProbeRecovery {
         Add-Observation 'WaysBack' 'spent-restart-budget' $(if ($spent) { 'Pass' } else { 'Fail' }) "A real host crash with maxRestarts=0 restored the actual Explorer shell before dismissal; Guardian exit is 3=$spent." @($shot,$dump)
         if (-not $spent) { throw 'The exhausted-budget Guardian did not exit with RestartBudgetSpent (3).' }
 
-        Stop-WindowManager
+        Stop-WindowManager -PreserveShellRuntime
         try {
             $env:SUBZERODEV_WM_HOST_EXE = Join-Path $script:Acc.Results ('missing-host-' + [guid]::NewGuid().ToString('N') + '.exe')
             $missing = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement --take-over' -PassThru -WindowStyle Hidden
@@ -95,7 +97,7 @@ function Invoke-ProbeRecovery {
 
         # This is real keyboard state at Guardian entry, deliberately reported
         # separately from holding Shift during a fresh Windows sign-in.
-        Stop-WindowManager
+        Stop-WindowManager -PreserveShellRuntime
         Send-KeyDown SHIFT
         try {
             $shift = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement' -PassThru -WindowStyle Hidden
