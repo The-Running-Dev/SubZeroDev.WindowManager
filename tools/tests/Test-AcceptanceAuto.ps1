@@ -13,6 +13,7 @@ $files = @(
     (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
     (Join-Path $modules 'Recovery.ps1'),
     (Join-Path $modules 'Lifetimes.ps1'),
+    (Join-Path $modules 'Tray.ps1'),
     (Join-Path $modules 'FreshSignIn.ps1'),
     (Join-Path $modules 'Power.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')

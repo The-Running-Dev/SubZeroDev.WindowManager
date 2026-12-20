@@ -21,6 +21,7 @@ try {
         [pscustomobject]@{
             utc = [DateTime]::UtcNow.ToString('o')
             boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+            sleepCapabilities = @(& "$env:WINDIR/System32/powercfg.exe" /a 2>&1 | ForEach-Object { "$_" })
             processes = @(Get-Process explorer,SubZeroDev.WindowManager,SubZeroDev.WindowManager.Host -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,StartTime)
             guardianLogs = @(if ($profile) {
                 $logs = Join-Path $profile.LocalPath 'AppData\Local\SubZeroDev\WindowManager\logs'

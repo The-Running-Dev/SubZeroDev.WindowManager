@@ -61,6 +61,7 @@ $modules = Join-Path $PSScriptRoot 'acceptance'
 . (Join-Path $modules 'Notifications.ps1')
 . (Join-Path $modules 'Recovery.ps1')
 . (Join-Path $modules 'Lifetimes.ps1')
+. (Join-Path $modules 'Tray.ps1')
 
 # ---------------------------------------------------------------- state and helpers
 
@@ -217,6 +218,8 @@ function Invoke-ReplacementStage {
             Invoke-Probe 'S24.1' { Invoke-ProbeNativeNotifications }
             $tracePath = if ($script:CurrentTaskbarTrace) { $script:CurrentTaskbarTrace } else { [string]$State.taskbarTrace }
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }
+            Invoke-Probe 'VM' { Invoke-ProbeVmCapabilities }
+            Invoke-Probe 'S19' { Invoke-ProbeNativeTray }
             Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop }
             Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen }
             Invoke-Probe 'S25.9' { Invoke-ProbeWindowLifetimes }
