@@ -9,6 +9,7 @@ using SubZeroDev.WindowManager.Host.Surfaces.Controls;
 using SubZeroDev.WindowManager.Host.Theming;
 using SubZeroDev.WindowManager.Protocol;
 using Orientation = Microsoft.UI.Xaml.Controls.Orientation;
+using LogLevel = SubZeroDev.WindowManager.Host.Core.Diagnostics.LogLevel;
 
 namespace SubZeroDev.WindowManager.Host.Surfaces;
 
