@@ -35,21 +35,14 @@ public sealed class TrayTests
     {
         HostRun.RequireDesktop();
         using var run = HostRun.Create();
-        var path = run.WriteDefaultLayout(
-            (Guid.NewGuid(), Tray, "tray"),
-            (Guid.NewGuid(), "subzerodev.notifications", "bell"),
-            (Guid.NewGuid(), "subzerodev.quick-settings", "quicksettings"),
-            (Guid.NewGuid(), "subzerodev.indicators", "network"),
-            (Guid.NewGuid(), "subzerodev.indicators", "volume"),
-            (Guid.NewGuid(), "subzerodev.clock", "clock"),
-            (Guid.NewGuid(), "subzerodev.session", "power"));
-        var layout = JsonNode.Parse(File.ReadAllText(path))!;
+        var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(HostRun.ContentDirectory, "layouts", "subzerodev.shell.json")))!;
+        layout["id"] = "subzerodev.default";
         layout["panels"]![0]!["placement"] = new JsonObject
         {
             ["float"] = new JsonObject { ["x"] = 0, ["y"] = 200, ["width"] = 1024, ["height"] = 40 },
         };
         layout["panels"]![0]!["behaviour"] = "overlay";
-        File.WriteAllText(path, layout.ToJsonString());
+        run.WriteDataFile(Path.Combine("layouts", "subzerodev.default.json"), layout.ToJsonString());
         run.Start(HostRun.HostExe, "--mode", "replacement");
         var status = await run.WaitForAsync(Live, Startup);
         using var client = TrayClient.Open((string)status["tray"]!["className"]!);
