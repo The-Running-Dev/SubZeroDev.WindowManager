@@ -261,6 +261,11 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -Folder "{1}" -Name "{2}"' -f $path,$folder,$name) -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $folder 'stderr.txt')
     [void]$script:Acc.Fixtures.Add($process)
     try {
+        $ready = Wait-Until -TimeoutMs 60000 -Condition {
+            if ($process.HasExited) { throw "The native tray fixture exited before readiness (exit $($process.ExitCode)); see $folder." }
+            (Test-Path -LiteralPath $events) -and (@([IO.File]::ReadAllLines($events)) -contains 'ready')
+        }
+        if (-not $ready) { throw "The native tray fixture did not become ready within 60 seconds; see $folder." }
         $item = Wait-Until -TimeoutMs 15000 -Condition { Find-NativeTrayIcon $name }
         if (-not $item) {
             Save-Screen 'native-tray-add-failed' | Out-Null

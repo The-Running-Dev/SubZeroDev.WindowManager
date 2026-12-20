@@ -1,0 +1,61 @@
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'acceptance/Tray.ps1')
+$script:AccUtf8=New-Object Text.UTF8Encoding($false)
+$root=Join-Path ([IO.Path]::GetTempPath()) ('wm-tray-readiness-'+[guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($root) | Out-Null
+function Get-Process { param($Name,$ErrorAction) }
+function Start-Process {
+    param($FilePath,$ArgumentList,[switch]$PassThru,$WindowStyle,$RedirectStandardError)
+    $script:fixtureFolder=Split-Path $RedirectStandardError -Parent
+    $script:fixture=[pscustomobject]@{Id=123;HasExited=$false;ExitCode=17}
+    $script:fixture | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $this.HasExited=$true; return $true }
+    return $script:fixture
+}
+function Wait-Until {
+    param($TimeoutMs,$Condition)
+    $script:waits.Add($TimeoutMs) | Out-Null
+    if ($TimeoutMs -eq 60000) {
+        if ($script:mode -eq 'exited') { $script:fixture.HasExited=$true; return (& $Condition) }
+        if (& $Condition) { throw 'Fixture cannot be ready before it reports readiness.' }
+        if ($script:mode -eq 'timeout') { return $null }
+        [IO.File]::WriteAllText((Join-Path $script:fixtureFolder 'events.txt'),"ready`r`n")
+        return (& $Condition)
+    }
+    return (& $Condition)
+}
+function Find-NativeTrayIcon {
+    param($Name)
+    $script:iconLookups++
+    if (-not (Test-Path -LiteralPath (Join-Path $script:fixtureFolder 'events.txt'))) { throw 'Icon queried before fixture readiness.' }
+    return [pscustomobject]@{Name=$Name}
+}
+function Save-Screen { param($Name) return 'screen.png' }
+function Add-Observation { throw 'stop-after-native-add' }
+try {
+    foreach ($script:mode in @('delayed','timeout','exited')) {
+        $script:Acc=@{Results=$root;Fixtures=(New-Object Collections.ArrayList)}
+        $script:waits=New-Object Collections.ArrayList
+        $script:iconLookups=0
+        $failure=''
+        try { Invoke-ProbeNativeTray } catch { $failure=$_.Exception.Message }
+        switch ($script:mode) {
+            'delayed' {
+                if ($failure -ne 'stop-after-native-add' -or ($script:waits -join ',') -ne '60000,15000' -or $script:iconLookups -ne 1) {
+                    throw "Cold fixture startup must finish before the unchanged icon deadline: $failure; waits=$($script:waits -join ',')."
+                }
+            }
+            'timeout' {
+                if ($failure -notlike '*tray fixture did not become ready*' -or $script:iconLookups) { throw "Fixture timeout must not be reported as a product icon failure: $failure" }
+            }
+            'exited' {
+                if ($failure -notlike '*tray fixture exited*17*' -or $script:iconLookups) { throw "An exited fixture must fail before icon checks: $failure" }
+            }
+        }
+    }
+} finally {
+    if ([IO.Path]::GetFullPath($root).StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()),[StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $root -Recurse -Force
+    }
+}
+Write-Host 'PASS: Native tray startup readiness precedes the product deadline; fixture timeout and exit remain failures.'
