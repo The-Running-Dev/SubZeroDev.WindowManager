@@ -3,16 +3,31 @@
 param(
     [Parameter(Mandatory)][string]$VMName,
     [Parameter(Mandatory)][pscredential]$Credential,
-    [Parameter(Mandatory)][string]$OutputPath
+    [Parameter(Mandatory)][string]$OutputPath,
+    [string]$StandardUser
 )
 $ErrorActionPreference = 'Stop'
 if ((Get-VM -Name $VMName).State -ne 'Running') { throw 'The diagnostic VM must already be running.' }
 $session = New-PSSession -VMName $VMName -Credential $Credential
 try {
-    $diagnostic = Invoke-Command -Session $session -ScriptBlock {
+    $diagnostic = Invoke-Command -Session $session -ArgumentList $StandardUser -ScriptBlock {
+        param($standardUser)
+        $profile = $null
+        if ($standardUser) {
+            $sid = ([Security.Principal.NTAccount]$standardUser).Translate([Security.Principal.SecurityIdentifier]).Value
+            $profile = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+            if (-not $profile) { throw 'The requested diagnostic account has no profile.' }
+        }
         [pscustomobject]@{
             utc = [DateTime]::UtcNow.ToString('o')
             boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+            processes = @(Get-Process explorer,SubZeroDev.WindowManager,SubZeroDev.WindowManager.Host -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,StartTime)
+            guardianLogs = @(if ($profile) {
+                $logs = Join-Path $profile.LocalPath 'AppData\Local\SubZeroDev\WindowManager\logs'
+                Get-ChildItem -LiteralPath $logs -Filter '*guardian*' -File -ErrorAction SilentlyContinue |
+                    Sort-Object LastWriteTime -Descending | Select-Object -First 4 |
+                    ForEach-Object { [pscustomobject]@{ name=$_.Name; modified=$_.LastWriteTimeUtc; lines=@(Get-Content -LiteralPath $_.FullName -Tail 160) } }
+            })
             services = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'Wpn%'" |
                 Select-Object Name, State, StartMode, ProcessId, ExitCode)
             faults = @(foreach ($log in 'Application','System') {

@@ -1,17 +1,18 @@
-<# Runs only the existing synthetic notification fixture in the existing standard-user Explorer session. #>
+<# Runs the synthetic notification fixture in the standard-user Explorer session. Recovery is explicitly opt-in. #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$VMName,
     [Parameter(Mandatory)][pscredential]$Credential,
     [Parameter(Mandatory)][string]$StandardUser,
-    [Parameter(Mandatory)][string]$OutputPath
+    [Parameter(Mandatory)][string]$OutputPath,
+    [switch]$RestoreExplorer
 )
 $ErrorActionPreference = 'Stop'
 if ((Get-VM -Name $VMName).State -ne 'Running') { throw 'The diagnostic VM must already be running.' }
 $session = New-PSSession -VMName $VMName -Credential $Credential
 try {
-    $diagnostic = Invoke-Command -Session $session -ArgumentList $StandardUser -ScriptBlock {
-        param($standardUser)
+    $diagnostic = Invoke-Command -Session $session -ArgumentList $StandardUser,([bool]$RestoreExplorer) -ScriptBlock {
+        param($standardUser,$restoreExplorer)
         $ErrorActionPreference = 'Stop'
         $sid = ([Security.Principal.NTAccount]$standardUser).Translate([Security.Principal.SecurityIdentifier]).Value
         $profile = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
@@ -29,10 +30,26 @@ try {
         $guest = Join-Path $folder 'baseline.ps1'
         $result = Join-Path $folder 'result.json'
         $source = @'
-param([string]$Probe,[string]$Result)
+param([string]$Probe,[string]$Result,[switch]$RestoreExplorer)
 $ErrorActionPreference = 'Stop'
 $session = (Get-Process -Id $PID).SessionId
 $before = [DateTime]::UtcNow
+$recovery = [pscustomobject]@{requested=[bool]$RestoreExplorer;completed=$false;processesBefore=@(Get-Process explorer,SubZeroDev.WindowManager,SubZeroDev.WindowManager.Host -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId)}
+# Keep the original desktop state even if recovery itself fails.
+[pscustomobject]@{utc=$before.ToString('o');recovery=$recovery;records=@()} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Result -Encoding UTF8
+if ($RestoreExplorer) {
+    $install = Split-Path (Split-Path $Probe -Parent) -Parent
+    foreach ($module in 'Common','Recovery','FreshSignIn') { . (Join-Path $install ('acceptance\'+$module+'.ps1')) }
+    $null = Assert-DisposableVm -Acknowledged
+    $script:Acc = [pscustomobject]@{Install=$install;Exe=(Join-Path $install 'SubZeroDev.WindowManager.exe');DataRoot=(Join-Path $env:LOCALAPPDATA 'SubZeroDev\WindowManager');Results=(Join-Path $install 'acceptance-results')}
+    Invoke-SignInRegistration off
+    Stop-WindowManager
+    $statePath = Join-Path $script:Acc.Results 'fresh-signin-state.json'
+    if (Test-Path -LiteralPath $statePath) { Restore-SignInFixture (Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json) }
+    if (-not (Test-ExplorerShell)) { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') | Out-Null }
+    if (-not (Wait-Until -TimeoutMs 60000 -Condition { Test-ExplorerShell })) { throw 'Explorer did not take ownership during diagnostic recovery.' }
+    $recovery.completed = $true
+}
 if (Get-Process SubZeroDev.WindowManager -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) { throw 'WindowManager must be stopped for the independent Explorer baseline.' }
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session)) { throw 'Explorer must already be running in this standard-user session.' }
 $log = Join-Path $Probe 'probe-output.txt'
@@ -62,31 +79,37 @@ try {
 } finally {
     if($null -eq $oldLog){Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue}else{[IO.File]::WriteAllBytes($log,$oldLog)}
     if($null -eq $oldRunning){Remove-Item -LiteralPath $running -Force -ErrorAction SilentlyContinue}else{[IO.File]::WriteAllBytes($running,$oldRunning)}
-    [pscustomobject]@{utc=$before.ToString('o');session=$session;explorerRunning=$true;windowManagerRunning=$false;records=$records} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Result -Encoding UTF8
+    [pscustomobject]@{utc=$before.ToString('o');session=$session;explorerRunning=$true;windowManagerRunning=$false;recovery=$recovery;records=$records} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Result -Encoding UTF8
 }
 '@
         [IO.File]::WriteAllText($guest,$source)
         $launcher = Join-Path $folder 'launch.ps1'
         [IO.File]::WriteAllText($launcher,@'
-param([string]$Script,[string]$Probe,[string]$Result)
-try { & $Script -Probe $Probe -Result $Result }
+param([string]$Script,[string]$Probe,[string]$Result,[switch]$RestoreExplorer)
+try { & $Script -Probe $Probe -Result $Result -RestoreExplorer:$RestoreExplorer }
 catch {
+    $prior = if(Test-Path -LiteralPath $Result){Get-Content -LiteralPath $Result -Raw | ConvertFrom-Json}else{$null}
     [pscustomobject]@{
         utc=[DateTime]::UtcNow.ToString('o'); error=$_.ToString(); stack=$_.ScriptStackTrace
+        previous=$prior
         processes=@(Get-Process explorer,SubZeroDev.WindowManager,powershell -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId)
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Result -Encoding UTF8
     exit 1
 }
 '@)
-        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$launcher+'" -Script "'+$guest+'" -Probe "'+$probe+'" -Result "'+$result+'"')
+        $restoreArgument = if($restoreExplorer){' -RestoreExplorer'}else{''}
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$launcher+'" -Script "'+$guest+'" -Probe "'+$probe+'" -Result "'+$result+'"'+$restoreArgument)
         $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
         $started = Get-Date
         try {
             Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Force | Out-Null
             Start-ScheduledTask -TaskName $name
             $clock = [Diagnostics.Stopwatch]::StartNew()
-            while (-not (Test-Path -LiteralPath $result) -and $clock.Elapsed.TotalSeconds -lt 150) { Start-Sleep -Seconds 1 }
-            if (-not (Test-Path -LiteralPath $result)) { throw ('Independent notification baseline did not finish. Task result: '+(Get-ScheduledTaskInfo -TaskName $name).LastTaskResult) }
+            do {
+                Start-Sleep -Seconds 1
+                $task = Get-ScheduledTask -TaskName $name
+            } while (($task.State -eq 'Running' -or -not (Test-Path -LiteralPath $result)) -and $clock.Elapsed.TotalSeconds -lt 240)
+            if ($task.State -eq 'Running' -or -not (Test-Path -LiteralPath $result)) { throw ('Independent notification baseline did not finish. Task result: '+(Get-ScheduledTaskInfo -TaskName $name).LastTaskResult) }
             $baseline = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
             $baseline | Add-Member NoteProperty faults @(Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$started;Id=1000} -ErrorAction SilentlyContinue | Select-Object TimeCreated,ProviderName,Id,Message)
             $baseline | Add-Member NoteProperty reports @(foreach($root in 'ReportArchive','ReportQueue') {
