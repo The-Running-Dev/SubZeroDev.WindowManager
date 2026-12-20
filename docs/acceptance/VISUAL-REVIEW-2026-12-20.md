@@ -67,3 +67,17 @@ All five pictures were directly inspected from [run 50589628804](https://github.
 | Replacement Retro | `replacement-run-preset-retro-20261220-063657-891.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 Separate appearance review: **5/5 Pass**. The five original Inconclusive observations remain unchanged. Still images do not establish animation, mixed-DPI or physical GPU behavior. Tray, CPU and Shift failures remain software acceptance work.
+
+## r37 repeat
+
+All five pictures were directly inspected from [Full run 50651546303](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50651546303). The original archive is 867,954,877 bytes with SHA-256 `f44b9613616ce31ff15c1c01433d2d7afbd828c7950bf4159955b9c80e343c4b`; its local copy matches Beast. Paths below are relative to `guest-evidence/Standard/signin-budget/acceptance-results`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261220-165349-011.png` | Pass: Apps and clock loaded above Explorer's separate taskbar, no startup placeholder. |
+| Coexistence Glass | `coexistence-preset-glass-20261220-165428-595.png` | Pass: rounded charcoal panel with readable controls and wallpaper outside the inset corners. |
+| Coexistence Retro | `coexistence-preset-retro-20261220-165432-086.png` | Pass: square gray panel with readable classic controls above Explorer's taskbar. |
+| Replacement Glass | `replacement-run-preset-glass-20261220-170312-000.png` | Pass: rounded charcoal bottom panel, readable Apps/clock and no Explorer taskbar. |
+| Replacement Retro | `replacement-run-preset-retro-20261220-170315-574.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. The raw CSV remains unchanged. This review does not clear the shell warning, notification activation or recovery-dialog failures recorded in the native ledger. Still images do not qualify animation, physical displays or exclusive-fullscreen GPU behavior.

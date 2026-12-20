@@ -36,6 +36,7 @@
       Id="Probe"
       Executable="SubZeroDev.WindowManager.NotificationProbe.exe"
       uap10:TrustLevel="mediumIL"
+      uap10:SupportsMultipleInstances="true"
       uap10:RuntimeBehavior="win32App">
       <uap:VisualElements
         DisplayName="SubZeroDev notification probe"

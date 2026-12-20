@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using SubZeroDev.WindowManager.Host.Platform;
+using SubZeroDev.WindowManager.Recovery;
 
 namespace ShellRoleProbe;
 
@@ -19,10 +20,14 @@ internal static partial class Program
         var log = new List<string>();
         using var role = ShellRoleService.Start(null, log.Add);
         GetWindowThreadProcessId(GetShellWindow(), out var shellPid);
+        GetWindowThreadProcessId(role.HookWindow, out var hookPid);
+        var probePid = Environment.ProcessId;
+        var shellRuntime = SystemShellRuntime.IsShellOwner();
         GetWindowThreadProcessId(target, out var targetPid);
         var title = new StringBuilder(128);
         GetWindowText(target, title, title.Capacity);
-        var valid = role.State.ToString() == "Held" && shellPid == Environment.ProcessId &&
+        var valid = role.State.ToString() == "Held" && hookPid == probePid &&
+            (shellPid == probePid || shellRuntime) &&
             targetPid == expectedPid && targetPid != Environment.ProcessId && title.ToString() == "WM-ACC-CLOAK";
         int? setResult = null, restoreResult = null;
         int before = -1, during = -1, after = -1;
@@ -48,7 +53,7 @@ internal static partial class Program
         }
         var unsupported = setResult == unchecked((int)0x80070005);
         var passed = valid && before == 0 && restored && ((setResult == 0 && observed && restoreResult == 0) || unsupported);
-        var result = new { passed, restored, supported = setResult == 0 && observed, shellPid, targetPid, expectedPid, before, during, after, setResult, restoreResult, log };
+        var result = new { passed, restored, supported = setResult == 0 && observed, probePid, hookPid, shellPid, shellRuntime, targetPid, expectedPid, before, during, after, setResult, restoreResult, log };
         File.WriteAllText(args[2], JsonSerializer.Serialize(result), new UTF8Encoding(false));
         return passed ? 0 : 1;
     }

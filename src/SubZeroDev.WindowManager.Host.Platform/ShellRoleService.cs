@@ -192,8 +192,10 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
                 _log($"RegisterShellHookWindow failed with {Marshal.GetLastPInvokeError()}.");
             }
 
-            // As the task-manager window the hook hears flashes and rude activations with their high bit set.
-            if (_hookDirectory is null && !Native.SetTaskmanWindow(HookWindow))
+            // The Windows shell runtime retains its task-manager window. Our separately
+            // registered shell hook receives notifications without replacing that owner.
+            // When we own the desktop, the task-manager hook also hears high-bit events.
+            if (_hookDirectory is null && !systemRuntime && !Native.SetTaskmanWindow(HookWindow))
             {
                 _log($"SetTaskmanWindow failed with {Marshal.GetLastPInvokeError()}.");
             }

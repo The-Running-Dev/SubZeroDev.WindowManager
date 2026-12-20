@@ -24,6 +24,7 @@
     function Click-At {
         param($X,$Y)
         if ($script:SignPoint -eq 'Use as my shell') { $script:SignRegistration='explorer.exe' }
+        if ($script:SignPoint -eq 'OK') { Assert-True $script:SignDialogFocused 'recovery dialog owns foreground before its button is clicked' }
     }
     function Send-Chord {
         param($Modifiers,$Key)
@@ -43,6 +44,8 @@
     }
     function Stop-Process { param($Id,[switch]$Force) Assert-Equal $Id 42 'only the fixture host is killed'; $script:SignHost=$false; $script:SignExplorer=$true }
     function Get-RecoveryDialog { param($GuardianId) [pscustomobject]@{ Handle=124 } }
+    function Set-ForegroundByClick { param($Window) $script:SignDialogFocused=$true; $true }
+    function Save-UiaDump { param($Handle,$Name) 'mock-dialog.json' }
     function Read-SharedLines($Path) { Get-Content -LiteralPath $Path }
     function Reset-SignInTest([string]$Name,[bool]$Existing) {
         $root=Join-Path $scratch $Name
@@ -54,6 +57,7 @@
         $script:SignIdentity=[pscustomobject]@{ boot='2026-12-19T00:00:00Z'; logon='auth-0'; started='2026-12-19T00:01:00Z'; sid='fixture-sid' }
         $script:SignExplorer=$true; $script:SignHost=$false; $script:SignGuardian=$false; $script:SignRegistration='explorer.exe'
         $script:SignObservations=New-Object Collections.ArrayList
+        $script:SignDialogFocused=$false
     }
     function Advance-SignInTest([int]$Number) {
         $script:SignIdentity=[pscustomobject]@{ boot=('2026-12-19T{0:00}:00:00Z' -f $Number); logon=('auth-' + $Number); started=('2026-12-19T{0:00}:01:00Z' -f $Number); sid='fixture-sid' }

@@ -522,7 +522,7 @@ public static partial class Program
             }
 
             MessageBoxW(0, $"SubZeroDev.WindowManager stopped after repeated failures. The desktop has been restored.\n\nDetails: {_logPath}",
-                "SubZeroDev.WindowManager", MbOk | MbIconError);
+                "SubZeroDev.WindowManager", MbOk | MbIconError | MbSetForeground | MbTopmost);
         }
 
         private RestartLimits LoadPolicy()
@@ -630,6 +630,8 @@ public static partial class Program
 
     private const uint MbOk = 0x0;
     private const uint MbIconError = 0x10;
+    private const uint MbSetForeground = 0x10000;
+    private const uint MbTopmost = 0x40000;
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int MessageBoxW(nint owner, string text, string caption, uint type);

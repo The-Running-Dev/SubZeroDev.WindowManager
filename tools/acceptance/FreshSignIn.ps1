@@ -143,11 +143,18 @@ function Invoke-ProbeFreshSignIn([string]$Id) {
                 Stop-Process -Id $hosts[0] -Force
                 $dialog = Wait-Until -TimeoutMs 60000 -Condition { if (Test-ExplorerShell) { Get-RecoveryDialog $guardians[0].Id } }
                 if (-not $dialog) { throw 'Fresh sign-in crash did not restore Explorer before showing the budget dialog.' }
+                $dialogEvidence = @((Save-Screen 'fresh-budget-dialog'), (Save-UiaDump $dialog.Handle 'fresh-budget-dialog'))
+                if (-not (Set-ForegroundByClick $dialog)) { throw 'The fresh sign-in recovery dialog could not take foreground above the restored desktop.' }
                 $ok = Find-UiaItem -Handle $dialog.Handle -NameLike 'OK'
                 if (-not $ok) { throw 'Budget dialog has no accessible OK button.' }
                 $point = Get-Center $ok; Click-At -X $point.X -Y $point.Y
-                if (-not $guardians[0].WaitForExit(10000) -or $guardians[0].ExitCode -ne 3 -or @(Get-HostProcessIds).Count) { throw 'Fresh sign-in exhausted-budget Guardian did not exit 3 without a host.' }
-                Add-Observation 'S23.3' 'fresh-crash-budget-explorer' Pass 'A host started by real Windows sign-in was killed; actual Explorer returned before the failure dialog, and Guardian exited 3.'
+                $exited = $guardians[0].WaitForExit(10000)
+                $remainingHosts = @(Get-HostProcessIds).Count
+                if (-not $exited -or $guardians[0].ExitCode -ne 3 -or $remainingHosts) {
+                    $null = Save-Screen 'fresh-budget-dismissal-failed'
+                    throw "Fresh sign-in exhausted-budget Guardian did not exit 3 without a host: exited=$exited; exitCode=$($guardians[0].ExitCode); remainingHosts=$remainingHosts."
+                }
+                Add-Observation 'S23.3' 'fresh-crash-budget-explorer' Pass 'A host started by real Windows sign-in was killed; actual Explorer returned before the visible failure dialog was physically dismissed, and Guardian exited 3.' $dialogEvidence
                 $candidates = @((Join-Path $script:Acc.Install 'host\SubZeroDev.WindowManager.Host.exe'), (Join-Path $script:Acc.Install 'SubZeroDev.WindowManager.Host.exe'))
                 $found = @($candidates | Where-Object { Test-Path -LiteralPath $_ })
                 if ($found.Count -ne 1) { throw 'Cannot isolate the one installed host executable for the missing-host sign-in.' }

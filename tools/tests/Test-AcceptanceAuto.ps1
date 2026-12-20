@@ -992,8 +992,12 @@ Pass 'Notification switch entry point checks production UI and restores explicit
     function Start-Process {
         param($FilePath,$WorkingDirectory,$ArgumentList,$WindowStyle,[switch]$PassThru)
         Assert-True ($ArgumentList -like '123 88 *') 'real target identity is passed to the native fixture'
-        $result = @{ passed=$true; restored=$true; supported=$true; shellPid=77; targetPid=88; expectedPid=88; before=0; during=1; after=0; setResult=0; restoreResult=0 }
+        $result = @{ passed=$true; restored=$true; supported=$true; probePid=77; hookPid=77; shellPid=77; shellRuntime=$false; targetPid=88; expectedPid=88; before=0; during=1; after=0; setResult=0; restoreResult=0 }
         switch ($script:CloakCase) {
+            broker { $result.shellPid=66; $result.shellRuntime=$true }
+            foreign { $result.shellPid=66 }
+            hook { $result.hookPid=66 }
+            probe { $result.probePid=66 }
             denied { $result.supported=$false; $result.setResult=-2147024891; $result.during=-1 }
             identity { $result.targetPid=99 }
             restore { $result.after=1 }
@@ -1006,10 +1010,10 @@ Pass 'Notification switch entry point checks production UI and restores explicit
         $process
     }
     try {
-        foreach ($case in 'supported','denied','identity','restore','unreadable','hresult') {
+        foreach ($case in 'supported','denied','broker','foreign','hook','probe','identity','restore','unreadable','hresult') {
             $script:CloakCase=$case; $script:CloakCleaned=0; $script:CloakRestarted=0
             Invoke-ProbeShellRoleCloaking
-            Assert-Equal $script:CloakStatus $(if ($case -in 'supported','denied') { 'Pass' } else { 'Fail' }) "native shell-role $case verdict"
+            Assert-Equal $script:CloakStatus $(if ($case -in 'supported','denied','broker') { 'Pass' } else { 'Fail' }) "native shell-role $case verdict"
             Assert-Equal $script:CloakCleaned 1 'fixture cleanup always runs'
             Assert-Equal $script:CloakRestarted 1 'normal shell always returns'
         }

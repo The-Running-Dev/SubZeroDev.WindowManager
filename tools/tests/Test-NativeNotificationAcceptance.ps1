@@ -8,10 +8,15 @@
     $results=Join-Path $scratch 'results'
     [IO.Directory]::CreateDirectory($results) | Out-Null
     $marker='0123456789abcdef0123456789abcdef'
-    [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), "ownShown: True`nacceptanceMarker: $marker")
     $script:Acc=[pscustomobject]@{Install=$scratch;Results=$results;Fixtures=(New-Object Collections.ArrayList)}
     function Save-AcceptanceNotificationPlatform { param($Name) }
-    function Start-Process { param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru) [pscustomobject]@{Id=77} }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru)
+        Assert-True (-not (Test-Path (Join-Path $probe 'probe-output.txt'))) 'old producer output cannot satisfy readiness'
+        [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), "ownShown: True`nacceptanceMarker: $marker")
+        [pscustomobject]@{Id=77;HasExited=$false}
+    }
+    function Stop-Process { param($Id,[switch]$Force,$ErrorAction) $script:NativeStopped=($Id -eq 77) }
     function Get-Process { param($Name,$ErrorAction) }
     function Send-Chord { param($Modifier,$Key) }
     function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{Handle=101} }
@@ -28,7 +33,12 @@
             if ($script:NativeCase -eq 'missing' -or ($script:NativeCase -eq 'recreated' -and $Handle -eq 202)) { return }
             return [pscustomobject]@{Name=$NameLike}
         }
-        if ($NameLike -eq 'Open the application') { $script:ActivationHandle=$Handle; return [pscustomobject]@{Name=$NameLike} }
+        if ($NameLike -eq 'Open the application') {
+            $script:ActivationHandle=$Handle
+            $script:ButtonReads++
+            $top=if ($script:NativeCase -eq 'moving' -and $script:ButtonReads -eq 1) {10} else {20}
+            return [pscustomobject]@{Name=$NameLike;Left=1;Top=$top;Right=100;Bottom=($top+10)}
+        }
         throw "Unexpected notification query: $NameLike"
     }
     function Wait-Until {
@@ -39,23 +49,33 @@
     function Save-WindowDump { param($Name) "$Name.json" }
     function Save-UiaDump { param($Handle,$Name) $script:DumpHandle=$Handle; "$Name.json" }
     function Get-Center { param($Item) [pscustomobject]@{X=1;Y=2} }
-    function Click-At { param($X,$Y) [IO.File]::WriteAllText((Join-Path $probe 'acceptance-activation.txt'),'real-control-click') }
+    function Get-ForegroundInfo { [pscustomobject]@{Handle=$(if ($script:NativeCase -eq 'unfocused') {101} elseif ($script:NativeCase -eq 'recreated') {203} else {202})} }
+    function Click-At {
+        param($X,$Y)
+        Assert-True ($script:ButtonReads -ge 2) 'native notification button settles before the physical click'
+        if ($script:NativeCase -eq 'moving') { Assert-True ($script:ButtonReads -ge 3) 'a moved button requires a new stable rectangle' }
+        $script:NativeClicked=$true
+        if ($script:NativeCase -ne 'no-receipt') { [IO.File]::WriteAllText((Join-Path $probe 'acceptance-activation.txt'),'real-control-click') }
+    }
     function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:NativeVerdicts[$Check]=$Verdict }
     try {
-        foreach ($case in 'toast-first','recreated','missing') {
-            $script:NativeCase=$case; $script:MarkerReads=0; $script:NativeVerdicts=@{}; $script:DumpHandle=0; $script:ActivationHandle=0
+        foreach ($case in 'toast-first','recreated','moving','no-receipt','unfocused','missing') {
+            $script:NativeCase=$case; $script:MarkerReads=0; $script:NativeVerdicts=@{}; $script:DumpHandle=0; $script:ActivationHandle=0; $script:ButtonReads=0; $script:NativeClicked=$false
+            $script:NativeStopped=$false
+            [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), 'stale producer output')
             $failure=$null
             try { Invoke-ProbeNativeNotifications } catch { $failure=$_.Exception.Message }
+            Assert-True $script:NativeStopped 'the independent producer is stopped even when activation fails'
             $expected=if ($case -eq 'missing') {'Fail'} else {'Pass'}
             Assert-Equal $script:NativeVerdicts['explorer-free-native-history'] $expected "native notification $case history verdict"
-            Assert-Equal ([bool]$failure) ($case -eq 'missing') "native notification $case error"
-            if ($case -ne 'missing') {
+            Assert-Equal ([bool]$failure) ($case -in @('missing','unfocused')) "native notification $case error"
+            if ($case -notin @('missing','unfocused')) {
                 $handle=if ($case -eq 'recreated') {203} else {202}
                 Assert-Equal $script:DumpHandle $handle 'evidence comes from the current centre'
                 Assert-Equal $script:ActivationHandle $handle 'activation uses the centre that displayed the marker'
-                Assert-Equal $script:NativeVerdicts['native-aumid-activation'] Pass 'actual activation receipt required'
-            } else { Assert-Equal $script:ActivationHandle 0 'missing marker cannot launch the producer' }
+                Assert-Equal $script:NativeVerdicts['native-aumid-activation'] $(if ($case -eq 'no-receipt') {'Fail'} else {'Pass'}) 'actual activation receipt required'
+            } else { Assert-Equal $script:NativeClicked $false 'missing marker or foreground cannot launch the producer' }
         }
     } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
 }
-Pass 'Native notification entry point selects the centre over a toast, refreshes recreated handles and rejects a missing marker.'
+Pass 'Native notification entry point requires current history, foreground, settled button bounds and an independent activation receipt.'

@@ -129,6 +129,9 @@ function Invoke-ProbeNativeNotifications {
     $exe = Join-Path $probe 'SubZeroDev.WindowManager.NotificationProbe.exe'
     $activation = Join-Path $probe 'acceptance-activation.txt'
     Remove-Item -LiteralPath $activation -Force -ErrorAction SilentlyContinue
+    # Only the producer started by this invocation can satisfy readiness.
+    Remove-Item -LiteralPath (Join-Path $probe 'probe-output.txt') -Force -ErrorAction SilentlyContinue
+    $process = $null
     try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $probe -ArgumentList '--visible --acceptance-hold' -PassThru
     [void]$script:Acc.Fixtures.Add($process)
@@ -152,14 +155,36 @@ function Invoke-ProbeNativeNotifications {
     $explorerFree = -not (Get-Process explorer -ErrorAction SilentlyContinue)
     Add-Observation 'S24.1' 'explorer-free-native-history' $(if ($seen -and $explorerFree) { 'Pass' } else { 'Fail' }) "Real Windows producer marker read by the production worker under its normal suspended/job launch; marker visible=$([bool]$seen); Explorer absent=$explorerFree." @($shot,$windows,$dump,$centre)
     if (-not $seen) { throw 'The production worker did not expose the real Windows notification in its centre.' }
-    $open = Find-UiaItem -Handle $popup.Handle -NameLike 'Open the application'
-    if (-not $open) { throw 'The real notification entry has no Open the application control.' }
-    $point = Get-Center $open
+    # Native history arrives asynchronously and resizes this bottom-anchored
+    # popup. Do not send a physical click to a stale, moving UIA rectangle.
+    $clickState = @{ Previous = '' }
+    $target = Wait-Until -TimeoutMs 8000 -PollMs 300 -Condition {
+        $current = Find-AcceptanceNotificationCentre -ItemName $marker
+        if (-not $current -or (Get-ForegroundInfo).Handle -ne $current.Handle) { $clickState.Previous = ''; return }
+        $open = Find-UiaItem -Handle $current.Handle -NameLike 'Open the application'
+        if (-not $open -or $open.Right -le $open.Left -or $open.Bottom -le $open.Top) { $clickState.Previous = ''; return }
+        $bounds = '{0}:{1},{2},{3},{4}' -f $current.Handle,$open.Left,$open.Top,$open.Right,$open.Bottom
+        if ($bounds -eq $clickState.Previous) { return [pscustomobject]@{ Window=$current; Button=$open } }
+        $clickState.Previous = $bounds
+    }
+    if (-not $target) {
+        $null = Save-Screen 'native-notification-activation-target-failed'
+        $null = Save-WindowDump 'native-notification-activation-target-failed'
+        throw 'The current notification centre did not own foreground with a stable Open the application control.'
+    }
+    $point = Get-Center $target.Button
     Click-At -X $point.X -Y $point.Y
     $activated = Wait-Until -TimeoutMs 20000 -Condition { (Test-Path -LiteralPath $activation) -and (Get-Item -LiteralPath $activation).Length -gt 0 }
     if ($activated) { Copy-Item -LiteralPath $activation -Destination (Join-Path $script:Acc.Results 'notification-aumid-activation.txt') -Force }
-    Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.'
+    $activationEvidence = @()
+    if (-not $activated) {
+        $activationEvidence += Save-Screen 'native-notification-activation-failed'
+        $activationEvidence += Save-WindowDump 'native-notification-activation-failed'
+        foreach ($candidate in @(Get-PopupWindows)) { $activationEvidence += Save-UiaDump $candidate.Handle 'native-notification-activation-failed' }
+    }
+    Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.' $activationEvidence
     } finally {
+        if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         Save-AcceptanceNotificationPlatform 'replacement-after'
         $logPath = Join-Path $probe 'probe-output.txt'
         if (Test-Path -LiteralPath $logPath) {
