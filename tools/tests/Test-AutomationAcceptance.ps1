@@ -6,6 +6,7 @@ $tools = Split-Path $PSScriptRoot -Parent
 $root = Split-Path $tools -Parent
 & (Join-Path $PSScriptRoot 'Test-NotificationFixtureTrust.ps1')
 & (Join-Path $PSScriptRoot 'Test-NativeSettingsForeground.ps1')
+& (Join-Path $PSScriptRoot 'Test-NativeTrayAccessibility.ps1')
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('wm-automation-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $temp 'staged'
 $options = @{ OutputDirectory = $stage }

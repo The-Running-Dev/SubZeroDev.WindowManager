@@ -21,6 +21,85 @@ function Find-NativeTrayIcon {
     return $null
 }
 
+# Windows PowerShell's .NET Framework ToolStrip can expose an empty UIA pane
+# while its real MSAA menu contains the entry. Read that public accessibility
+# provider; the caller still clicks the actual item and requires its callback.
+function Get-NativeAccessibleMenuItems {
+    param([long]$Handle)
+    if (-not ('WmNativeTrayAccessibility' -as [type])) {
+        Add-Type -AssemblyName System.Windows.Forms,Accessibility
+        $compiler=@{ ReferencedAssemblies=@([Accessibility.IAccessible].Assembly.Location) }
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            $compiler.ReferencedAssemblies += Join-Path $PSHOME 'ref/System.Collections.dll'
+            # The shipped COM interop assembly references System.Runtime 4.0;
+            # PowerShell Core supplies the current compatible runtime contract.
+            $compiler.CompilerOptions='/nowarn:1701'
+        }
+        Add-Type @compiler -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Accessibility;
+public static class WmNativeTrayAccessibility {
+    public sealed class Item {
+        public string Name; public string Type = "MenuItem"; public bool Enabled = true;
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id,
+        ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IAccessible value);
+    [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible value, int start,
+        int count, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex=2)] object[] children, out int got);
+    public static Item[] Read(long hwnd) {
+        var result = new List<Item>();
+        if (hwnd == 0) return result.ToArray();
+        IAccessible root; Guid id = typeof(IAccessible).GUID;
+        if (AccessibleObjectFromWindow(new IntPtr(hwnd), 0xFFFFFFFC, ref id, out root) >= 0 && root != null)
+            Read(root, 0, 0, result);
+        return result.ToArray();
+    }
+    static void Read(IAccessible value, object child, int depth, List<Item> result) {
+        if (depth > 8 || result.Count >= 200) return;
+        try {
+            int state = Convert.ToInt32(value.get_accState(child));
+            if ((state & (1 | 0x8000 | 0x10000)) != 0) return; // unavailable, invisible, offscreen
+            if (Convert.ToInt32(value.get_accRole(child)) == 12) { // ROLE_SYSTEM_MENUITEM
+                int x, y, w, h; value.accLocation(out x, out y, out w, out h, child);
+                if (w > 0 && h > 0) result.Add(new Item {
+                    Name=value.get_accName(child), Left=x, Top=y, Right=x+w, Bottom=y+h });
+            }
+            if (!child.Equals(0)) return;
+            int count = Math.Min(value.accChildCount, 200), got;
+            if (count <= 0) return;
+            var children = new object[count];
+            if (AccessibleChildren(value, 0, count, children, out got) < 0) return;
+            for (int i=0; i<got; i++) {
+                var accessible = children[i] as IAccessible;
+                if (accessible != null) Read(accessible, 0, depth+1, result);
+                else if (children[i] is int) Read(value, children[i], depth+1, result);
+            }
+        } catch (COMException) { } // A closing popup is retried by Wait-Until.
+    }
+}
+'@
+    }
+    [WmNativeTrayAccessibility]::Read($Handle)
+}
+
+function Find-NativeTrayMenuEntry {
+    param([uint32]$ProcessId)
+    foreach ($window in @(Get-TopWindows -ProcessId @($ProcessId))) {
+        $found=Find-UiaItem -Handle $window.Handle -NameLike 'WM-ACC-TRAY action'
+        if ($found) { return $found }
+        foreach ($item in @(Get-NativeAccessibleMenuItems -Handle $window.Handle)) {
+            if ($item.Name -eq 'WM-ACC-TRAY action' -and $item.Type -eq 'MenuItem' -and $item.Enabled -and
+                $item.Right -gt $item.Left -and $item.Bottom -gt $item.Top -and
+                $item.Left -ge $window.Left -and $item.Top -ge $window.Top -and
+                $item.Right -le $window.Right -and $item.Bottom -le $window.Bottom) { return $item }
+        }
+    }
+    return $null
+}
+
 # Exercise shell32's public app-bar protocol, not the host's WM_COPYDATA test helper.
 function Invoke-ProbeNativeAppBar {
     if (Get-Process explorer -ErrorAction SilentlyContinue) { throw 'Native app-bar acceptance requires replacement mode.' }
@@ -196,12 +275,7 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
         if (-not (Wait-Until -Condition { (Test-Path -LiteralPath $events) -and ([IO.File]::ReadAllText($events).Contains('click-Left')) })) { throw 'The native tray app did not receive the real left-click callback.' }
         Add-Observation 'S19.2' 'native-tray-left-click' Pass 'A physical pointer click on the panel reached the independent app callback.' @($events)
         Click-At $point.X $point.Y -Right
-        $entry = Wait-Until -Condition {
-            foreach ($window in @(Get-TopWindows -ProcessId @([uint32]$process.Id))) {
-                $found = Find-UiaItem -Handle $window.Handle -NameLike 'WM-ACC-TRAY action'
-                if ($found) { return $found }
-            }
-        }
+        $entry = Wait-Until -Condition { Find-NativeTrayMenuEntry -ProcessId $process.Id }
         if (-not $entry) {
             $null=Save-Screen 'native-tray-menu-failed'
             $windows=@(Get-TopWindows)
