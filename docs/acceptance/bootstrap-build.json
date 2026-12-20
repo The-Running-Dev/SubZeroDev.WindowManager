@@ -1,19 +1,19 @@
 {
-  "releaseTag": "acceptance-vm-2026-12-20-r30",
-  "artifact": "WindowManager-VM-acceptance-2026-12-20-r30.zip",
-  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-20-r30/WindowManager-VM-acceptance-2026-12-20-r30.zip",
-  "sha256": "d7e6804a0e5e28469c119ce2f801717636c024bf3131241e7575d6be117ed749",
-  "bytes": 384085119,
-  "ciRun": "50588302475",
-  "ciBuildCommit": "a6fda363b6cef3a6abdd6351d9743760d49eb1bf",
+  "releaseTag": "acceptance-vm-2026-12-20-r31",
+  "artifact": "WindowManager-VM-acceptance-2026-12-20-r31.zip",
+  "url": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-20-r31/WindowManager-VM-acceptance-2026-12-20-r31.zip",
+  "sha256": "61dd28392ff6bfbdaf99feef02cc78831d0c447a47b3dab530c9aa9e6c917635",
+  "bytes": 384092999,
+  "ciRun": "50600746477",
+  "ciBuildCommit": "85cd634335445d8543e529c9eee305788ef3844f",
   "sourcePR": "https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/93",
   "appArchive": {
-    "file": "SubZeroDev.WindowManager-0.1.0-ci.147-win-x64.zip",
-    "bytes": 115935115,
-    "sha256": "a74e598391ac8952e174847aa1e81b77accc69bf46777922fe3df9657f13ab61"
+    "file": "SubZeroDev.WindowManager-0.1.0-ci.156-win-x64.zip",
+    "bytes": 115935353,
+    "sha256": "795e2b4ab28a51adfb2ffce86dc6587b8484a2e40a71168ffa3cf1729067b6ee"
   },
   "includes": [
-    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.147-win-x64.zip",
+    "artifacts/SubZeroDev.WindowManager-0.1.0-ci.156-win-x64.zip",
     "artifacts/acceptance-artifacts.json",
     "docs/acceptance.md",
     "docs/budgets.md",
@@ -1474,5 +1474,5 @@
     "tools/notification-fixture/probe/zh-TW/Microsoft.UI.Xaml.Phone.dll.mui"
   ],
   "purpose": "Public disposable-VM bootstrap bundle with the scripted acceptance suite; native acceptance remains open",
-  "bootstrapRevision": "acceptance-vm-2026-12-20-r30"
+  "bootstrapRevision": "acceptance-vm-2026-12-20-r31"
 }
