@@ -79,6 +79,7 @@ Pass 'every command the scripts call is defined in them or installed.'
 & {
     $stop = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-WindowManager' }, $true)
     Invoke-Expression $stop.Extent.Text
+    function Release-AcceptanceShellRuntime { $script:shutdownEvents += 'release:Runtime' }
     $script:shutdownEvents = @()
     $script:stopped = @{}
     $script:respawned = $false
@@ -109,7 +110,7 @@ Pass 'every command the scripts call is defined in them or installed.'
     }
     function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
     Stop-WindowManager
-    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement' 'shutdown drains a Guardian relaunched by the dying host'
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement,release:Runtime' 'shutdown drains a Guardian relaunched by the dying host before releasing the application broker'
 }
 Pass 'actual shutdown entry point waits for both peers and drains a late Guardian relaunch.'
 
@@ -991,9 +992,19 @@ Pass 'Shell-role entry point requires matching native identities, a supported tr
 
 & {
     . (Join-Path $modules 'Extended.ps1')
+    foreach ($name in 'Test-AcceptanceShellRuntime','Release-AcceptanceShellRuntime') {
+        $definition = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+        if (-not $definition) { throw "Missing runtime helper: $name" }
+        Invoke-Expression $definition.Extent.Text
+    }
     function Get-HostProcessIds { 77 }
     function Get-Process {
         param($Name,$Id,$ErrorAction)
+        if ($Id -eq 66) {
+            $runtime = [pscustomobject]@{ Id=66; MainModule=[pscustomobject]@{ FileName=$script:RuntimeImage }; SessionId=$script:RuntimeSession }
+            $runtime | Add-Member ScriptMethod WaitForExit { param($Timeout) $script:RuntimeWaited=$Timeout; return $true }
+            return $runtime
+        }
         if ($script:FolderStarted) { [pscustomobject]@{ Id=88; ProcessName='explorer' } }
     }
     function Get-TopWindows {
@@ -1005,22 +1016,45 @@ Pass 'Shell-role entry point requires matching native identities, a supported tr
         Assert-Equal ($Modifiers -join ',') WIN 'real Windows modifier'
         Assert-Equal $Key E 'real Explorer shortcut'
         $script:FolderStarted=$true
-        if ($script:FolderCase -eq 'takeover') { [WmAcc]::ShellOwner=88 }
+        if ($script:FolderCase -in 'takeover','runtime-takeover') { [WmAcc]::ShellOwner=88 }
     }
     function Wait-Until { param($TimeoutMs,$Condition) & $Condition }
-    function Stop-Process { param($Id,[switch]$Force,$ErrorAction) $script:FolderStopped=$Id }
+    function Stop-Process {
+        param($Id,$InputObject,[switch]$Force,$ErrorAction)
+        if ($InputObject) { $script:RuntimeReleased=$InputObject.Id } else { $script:FolderStopped=$Id }
+    }
     function Save-Screen { param($Name) "$Name.png" }
     function Save-UiaDump { param($Handle,$Name) "$Name.json" }
     function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:FolderVerdict=$Verdict }
-    foreach ($case in 'normal','takeover') {
+    foreach ($case in 'normal','takeover','runtime','runtime-takeover','untrusted','other-session') {
         $script:FolderCase=$case; $script:FolderStarted=$false; $script:FolderStopped=0; $script:FolderVerdict=''
-        [WmAcc]::ShellOwner=77; [WmAcc]::Closed=0
+        $script:RuntimeImage=Join-Path ([Environment]::GetFolderPath('Windows')) 'System32/ShellAppRuntime.exe'
+        $script:RuntimeSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
+        if ($case -eq 'untrusted') { $script:RuntimeImage='C:\Temp\ShellAppRuntime.exe' }
+        if ($case -eq 'other-session') { $script:RuntimeSession++ }
+        [WmAcc]::ShellOwner=$(if ($case -in 'normal','takeover') { 77 } else { 66 }); [WmAcc]::Closed=0
         $failure=$null
         try { Invoke-ProbeFolderWindow } catch { $failure=$_.Exception.Message }
-        Assert-Equal $script:FolderVerdict $(if ($case -eq 'normal') { 'Pass' } else { 'Fail' }) "folder $case verdict"
+        if ($case -in 'untrusted','other-session') {
+            Assert-True ([bool]$failure) "untrusted runtime $case cannot qualify"
+            Assert-True (-not $script:FolderStarted) 'foreign shell is rejected before sending input'
+            continue
+        }
+        Assert-Equal $script:FolderVerdict $(if ($case -in 'normal','runtime') { 'Pass' } else { 'Fail' }) "folder $case verdict"
         Assert-Equal ([WmAcc]::Closed) 99 'only introduced folder closes'
         Assert-Equal $script:FolderStopped 88 'only introduced Explorer process stops'
-        Assert-Equal ([bool]$failure) ($case -eq 'takeover') 'a second shell cannot pass'
+        Assert-Equal ([bool]$failure) ($case -in 'takeover','runtime-takeover') 'a second shell cannot pass'
+    }
+    foreach ($case in 'runtime','untrusted','other-session','legacy','absent') {
+        $script:RuntimeImage=Join-Path ([Environment]::GetFolderPath('Windows')) 'System32/ShellAppRuntime.exe'
+        $script:RuntimeSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
+        if ($case -eq 'untrusted') { $script:RuntimeImage='C:\Temp\ShellAppRuntime.exe' }
+        if ($case -eq 'other-session') { $script:RuntimeSession++ }
+        [WmAcc]::ShellOwner=$(if ($case -eq 'absent') { 0 } elseif ($case -eq 'legacy') { 77 } else { 66 })
+        $script:RuntimeReleased=0; $script:RuntimeWaited=0
+        Release-AcceptanceShellRuntime
+        Assert-Equal $script:RuntimeReleased $(if ($case -eq 'runtime') { 66 } else { 0 }) "only the trusted owning runtime is released: $case"
+        Assert-Equal $script:RuntimeWaited $(if ($case -eq 'runtime') { 10000 } else { 0 }) "runtime exit is awaited: $case"
     }
 }
 Pass 'Folder entry point requires actual Explorer identity and unchanged shell ownership, with cleanup after success or failure.'

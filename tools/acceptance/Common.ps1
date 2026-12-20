@@ -453,6 +453,27 @@ function Start-WindowManager {
     return [pscustomobject]@{ Ready = $true; Reason = ''; Since = $since }
 }
 
+function Test-AcceptanceShellRuntime {
+    param($Process)
+    if (-not $Process) { return $false }
+    try {
+        $image = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32/ShellAppRuntime.exe'
+        return $Process.SessionId -eq [Diagnostics.Process]::GetCurrentProcess().SessionId -and
+            [string]::Equals($Process.MainModule.FileName, $image, [StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+function Release-AcceptanceShellRuntime {
+    # Cleanup runs only in the disposable acceptance session. Explorer cannot
+    # reclaim Progman while the Windows application broker owns it.
+    $owner = [WmAcc]::ShellProcess()
+    if (-not $owner) { return }
+    $runtime = Get-Process -Id $owner -ErrorAction SilentlyContinue
+    if (-not (Test-AcceptanceShellRuntime $runtime)) { return }
+    Stop-Process -InputObject $runtime -Force -ErrorAction Stop
+    if (-not $runtime.WaitForExit(10000)) { throw 'Windows ShellAppRuntime did not exit before Explorer restoration.' }
+}
+
 function Stop-WindowManager {
     # Both processes supervise each other. A host can replace Guardian after
     # Guardian has exited but before we stop the host. Drain both repeatedly,
@@ -469,7 +490,10 @@ function Stop-WindowManager {
             }
         }
         if ($found) { $quiet.Restart() }
-        elseif ($quiet.Elapsed.TotalSeconds -ge 2) { return }
+        elseif ($quiet.Elapsed.TotalSeconds -ge 2) {
+            Release-AcceptanceShellRuntime
+            return
+        }
         Start-Sleep -Milliseconds 100
     }
     throw 'Guardian and Host did not remain stopped for two seconds within the 30-second acceptance shutdown deadline.'

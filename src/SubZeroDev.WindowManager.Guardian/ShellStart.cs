@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using SubZeroDev.WindowManager.Recovery;
 
 namespace SubZeroDev.WindowManager.Guardian;
 
@@ -37,7 +38,7 @@ internal static partial class ShellStart
         }
 
         _ = GetWindowThreadProcessId(shell, out var owner);
-        return owner == Environment.ProcessId ? null : (int)owner;
+        return owner == Environment.ProcessId || SystemShellRuntime.IsShellOwner() ? null : (int)owner;
     }
 
     /// <summary>Asks Explorer to exit the way its own exit command does, so Windows does not restart it, and waits for it.</summary>
@@ -57,12 +58,12 @@ internal static partial class ShellStart
         }
 
         var waited = Stopwatch.StartNew();
-        while (GetShellWindow() != 0 && waited.Elapsed < ExitWait)
+        while (GetShellWindow() != 0 && !SystemShellRuntime.IsShellOwner() && waited.Elapsed < ExitWait)
         {
             await Task.Delay(100);
         }
 
-        log(GetShellWindow() == 0 ? "Explorer exited; taking over as the shell." : "Explorer did not exit in time; continuing.");
+        log(GetShellWindow() == 0 || SystemShellRuntime.IsShellOwner() ? "Explorer exited; taking over as the shell." : "Explorer did not exit in time; continuing.");
     }
 
     /// <summary>Starts Explorer so the user is never left without a shell (I23), and waits for its shell window.</summary>
@@ -75,6 +76,7 @@ internal static partial class ShellStart
             return;
         }
 
+        await SystemShellRuntime.ReleaseForExplorerAsync(log);
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         try
         {

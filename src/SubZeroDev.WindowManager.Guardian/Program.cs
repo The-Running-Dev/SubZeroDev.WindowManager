@@ -176,6 +176,11 @@ public static partial class Program
                     Log($"Process {owner} is the shell; asking it to exit (--take-over).");
                     await ShellStart.TakeOverAsync(_hookDirectory, Log);
                 }
+
+                if (_hookDirectory is null)
+                {
+                    await SystemShellRuntime.EnsureStartedAsync(Log);
+                }
             }
 
             if (attachIndex >= 0)

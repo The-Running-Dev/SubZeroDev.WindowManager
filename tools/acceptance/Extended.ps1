@@ -214,7 +214,9 @@ function Invoke-ProbeFolderWindow {
     $hosts = @(Get-HostProcessIds)
     $explorers = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $windows = @(Get-TopWindows -ClassName 'CabinetWClass' | ForEach-Object { $_.Handle })
-    if ($hosts.Count -ne 1 -or [WmAcc]::ShellProcess() -ne $hosts[0] -or $explorers.Count) {
+    $owner = [WmAcc]::ShellProcess()
+    $runtime = $owner -and (Test-AcceptanceShellRuntime (Get-Process -Id $owner -ErrorAction SilentlyContinue))
+    if ($hosts.Count -ne 1 -or ($owner -ne $hosts[0] -and -not $runtime) -or $explorers.Count) {
         throw 'Folder qualification requires one replacement shell and no Explorer process.'
     }
     try {
@@ -226,8 +228,8 @@ function Invoke-ProbeFolderWindow {
         $process = Get-Process -Id $folder.ProcessId -ErrorAction SilentlyContinue
         $sameHost = @(Get-HostProcessIds)
         $ok = $process -and $process.ProcessName -eq 'explorer' -and $sameHost.Count -eq 1 -and
-            $sameHost[0] -eq $hosts[0] -and [WmAcc]::ShellProcess() -eq $hosts[0]
-        Add-Observation 'S18.7' 'folder-without-second-shell' $(if ($ok) { 'Pass' } else { 'Fail' }) "Real Win+E opened CabinetWClass HWND=$($folder.Handle), PID=$($folder.ProcessId); original replacement shell PID=$($hosts[0]) still owns the desktop=$([bool]$ok)." @((Save-Screen 'folder-without-second-shell'), (Save-UiaDump $folder.Handle 'folder-without-second-shell'))
+            $sameHost[0] -eq $hosts[0] -and [WmAcc]::ShellProcess() -eq $owner
+        Add-Observation 'S18.7' 'folder-without-second-shell' $(if ($ok) { 'Pass' } else { 'Fail' }) "Real Win+E opened CabinetWClass HWND=$($folder.Handle), PID=$($folder.ProcessId); original host PID=$($hosts[0]) and shell owner PID=$owner unchanged=$([bool]$ok); trusted Windows runtime=$runtime." @((Save-Screen 'folder-without-second-shell'), (Save-UiaDump $folder.Handle 'folder-without-second-shell'))
         if (-not $ok) { throw 'Opening the real Explorer folder changed shell ownership or the replacement host.' }
     } finally {
         # This probe starts with no Explorer process. Close its folder windows,
