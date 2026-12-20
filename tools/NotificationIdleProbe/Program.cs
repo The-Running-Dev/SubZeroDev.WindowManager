@@ -161,6 +161,32 @@ internal static class NotificationIdleProbe
         bounded.Write(Path.Combine(root.Path, "bounded.json"));
         var capped = JsonNode.Parse(File.ReadAllText(Path.Combine(root.Path, "bounded.json")))!;
         Check(capped["activities"]!.AsArray().Count == 8192 && (int)capped["dropped"]! == 8, "The trace is not bounded.");
+        await MissedEventIsRecoveredOnOpen();
+    }
+
+    private static async Task MissedEventIsRecoveredOnOpen()
+    {
+        using var root = new Scratch();
+        var path = Path.Combine(root.Path, "notifications.json");
+        File.WriteAllText(path, """{"items":[]}""");
+        Environment.SetEnvironmentVariable(NotificationsPlugin.HookVariable, root.Path);
+        await using var connection = new ProbeHost(root.Path);
+        var plugin = connection.CreatePlugin<NotificationsPlugin>();
+        await connection.StartAsync(plugin);
+        await Until(() => plugin.Current.Ready);
+        plugin.ApplyBellSettings(new JsonObject { ["popups"] = false });
+        // Simulate a genuinely missed provider event while retaining the real
+        // worker's command path and a changed authoritative history.
+        var history = (FakeHistory)typeof(NotificationsPlugin).GetField("_history", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(plugin)!;
+        var watcher = (FileSystemWatcher)typeof(FakeHistory).GetField("_watcher", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(history)!;
+        watcher.EnableRaisingEvents = false;
+        File.WriteAllText(path, """{"items":[{"id":"missed"}]}""");
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try { await plugin.OpenCentreAsync(null, false, cancel.Token); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        var snapshot = (HistorySnapshot)typeof(NotificationsPlugin).GetField("_snapshot", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(plugin)!;
+        Check(snapshot.Items.Count == 1 && snapshot.Items[0].Id == "missed", "Opening the centre did not recover a missed history event.");
+        await connection.StopAsync(plugin);
     }
 
     private static void Check(bool condition, string message)

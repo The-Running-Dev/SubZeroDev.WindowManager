@@ -19,7 +19,6 @@ public sealed class RealHistory : INotificationHistory
 
     private readonly Timer _timer;
     private UserNotificationListener? _listener;
-    private bool _subscribed;
 
     public RealHistory()
     {
@@ -137,37 +136,16 @@ public sealed class RealHistory : INotificationHistory
         }
     }
 
-    public void Dispose()
-    {
-        _timer.Dispose();
-        if (_subscribed && _listener is not null)
-        {
-            try { _listener.NotificationChanged -= OnNotificationChanged; } catch (Exception e) when (e is COMException or InvalidOperationException) { }
-        }
-    }
+    public void Dispose() => _timer.Dispose();
 
     private UserNotificationListener Listener()
     {
-        if (_listener is null)
-        {
-            _listener = UserNotificationListener.Current;
-            try
-            {
-                // Not every configuration delivers the event; the minute resync covers it.
-                _listener.NotificationChanged += OnNotificationChanged;
-                _subscribed = true;
-            }
-            catch (Exception e) when (e is COMException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                _subscribed = false;
-            }
-        }
-
-        return _listener;
+        // On the qualified Windows build, subscribing to NotificationChanged
+        // crashes WpnUserService inside wpncore.dll. Catching the RPC exception
+        // cannot protect that separate service. Read on centre open and retain
+        // the bounded minute resync without activating the unsafe event source.
+        return _listener ??= UserNotificationListener.Current;
     }
-
-    private void OnNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args) =>
-        Changed?.Invoke(this, EventArgs.Empty);
 
     private static NotificationItem Describe(UserNotification notification)
     {
