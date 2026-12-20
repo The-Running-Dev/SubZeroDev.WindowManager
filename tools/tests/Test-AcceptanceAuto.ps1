@@ -111,8 +111,35 @@ Pass 'every command the scripts call is defined in them or installed.'
     function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
     Stop-WindowManager
     Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement,release:Runtime' 'shutdown drains a Guardian relaunched by the dying host before releasing the application broker'
+    $script:shutdownEvents = @()
+    $script:stopped = @{}
+    $script:respawned = $false
+    Stop-WindowManager -PreserveShellRuntime
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement' 'a fixture restart drains both peers while retaining the Windows application broker'
 }
 Pass 'actual shutdown entry point waits for both peers and drains a late Guardian relaunch.'
+
+& {
+    $restart = $asts[(Join-Path $modules 'Extended.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Restart-AcceptanceShell' }, $true)
+    Invoke-Expression $restart.Extent.Text
+    $script:preservedRestartRuntime = $false
+    $script:Acc = [pscustomobject]@{ Results = $bare; Exe = 'fixture.exe'; Install = $bare }
+    function Stop-WindowManager { param([switch]$PreserveShellRuntime) $script:preservedRestartRuntime = [bool]$PreserveShellRuntime }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+        Assert-True $script:preservedRestartRuntime 'replacement restart retains the application broker before launching Guardian'
+        $process = [pscustomobject]@{ ExitCode = 0 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $false }
+        $process
+    }
+    function Start-WindowManager { [pscustomobject]@{ Ready = $true } }
+    function Wait-AcceptanceInitialViews { param($TimeoutMs) $true }
+    function Get-Process { param($Name) }
+    $previousTrace = $env:SUBZERODEV_WM_TASKBAR_TRACE
+    try { Restart-AcceptanceShell }
+    finally { $env:SUBZERODEV_WM_TASKBAR_TRACE = $previousTrace }
+}
+Pass 'actual fixture restart preserves the broker while final shutdown still releases it.'
 
 # Exercise the actual fixture setup and rollback on isolated files. No native
 # input or host is involved, and an existing layout must survive byte for byte.

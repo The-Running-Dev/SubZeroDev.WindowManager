@@ -35,7 +35,9 @@ function Restore-AcceptanceDesktopLayout {
 function Restart-AcceptanceShell {
     # Hand-edited plugin enablement takes effect on the next host start. Kill
     # Guardian first so this deliberate restart is not charged to its crash budget.
-    Stop-WindowManager
+    # Keep the application broker during an intentional replacement restart.
+    # Releasing its shell window lets Windows restore Explorer between hosts.
+    Stop-WindowManager -PreserveShellRuntime
     $script:CurrentTaskbarTrace = Join-Path $script:Acc.Results ('host-taskbar-trace-' + [guid]::NewGuid().ToString('N') + '.jsonl')
     $env:SUBZERODEV_WM_TASKBAR_TRACE = $script:CurrentTaskbarTrace
     $worker = Start-Process -FilePath $script:Acc.Exe -WorkingDirectory $script:Acc.Install -ArgumentList '--mode replacement' -PassThru -WindowStyle Hidden

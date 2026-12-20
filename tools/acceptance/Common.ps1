@@ -475,6 +475,7 @@ function Release-AcceptanceShellRuntime {
 }
 
 function Stop-WindowManager {
+    param([switch] $PreserveShellRuntime)
     # Both processes supervise each other. A host can replace Guardian after
     # Guardian has exited but before we stop the host. Drain both repeatedly,
     # then require a quiet interval longer than the one-second relaunch delay.
@@ -491,7 +492,7 @@ function Stop-WindowManager {
         }
         if ($found) { $quiet.Restart() }
         elseif ($quiet.Elapsed.TotalSeconds -ge 2) {
-            Release-AcceptanceShellRuntime
+            if (-not $PreserveShellRuntime) { Release-AcceptanceShellRuntime }
             return
         }
         Start-Sleep -Milliseconds 100
