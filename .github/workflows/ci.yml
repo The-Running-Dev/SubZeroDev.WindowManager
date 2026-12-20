@@ -4,6 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      budget_runs:
+        description: Samples per budget and experimental strip measurement
+        type: choice
+        options: ['3', '10']
+        default: '3'
 
 permissions:
   contents: read
@@ -145,6 +152,7 @@ jobs:
         shell: pwsh
         env:
           SUBZERODEV_WM_BUDGETS: ci
+          SUBZERODEV_WM_BUDGET_RUNS: ${{ inputs.budget_runs || '3' }}
           SUBZERODEV_WM_BUDGET_OUT: ${{ runner.temp }}/budgets
         run: |
           ./tools/Check-Budgets.ps1 -OutputDirectory $env:SUBZERODEV_WM_BUDGET_OUT
