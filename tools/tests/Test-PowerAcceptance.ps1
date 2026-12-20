@@ -11,6 +11,7 @@
     $hook=Join-Path $powerScratch 'relocated.hook.ps1'
     Copy-Item -LiteralPath (Join-Path $tools 'automation/power.ps1') -Destination $hook
     Copy-Item -LiteralPath (Join-Path $modules 'Power.ps1') -Destination (Join-Path $install 'acceptance/Power.ps1')
+    Copy-Item -LiteralPath (Join-Path $modules 'Extended.ps1') -Destination (Join-Path $install 'acceptance/Extended.ps1')
     'function Get-AcceptanceSessionFlag { $global:wmPowerTest.FlagReads++; if ($global:wmPowerTest.FlagReads -eq 1 -or $global:wmPowerTest.NeverLocks) {return 1}; return 0 }' |
         Add-Content -LiteralPath (Join-Path $install 'acceptance/Power.ps1')
     foreach ($name in 'Probes','Recovery','FreshSignIn') { '# Mock APIs are in Common.' | Set-Content (Join-Path $install "acceptance/$name.ps1") }
@@ -83,7 +84,31 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
             $receipt=Get-Content (Join-Path $output 'transition-click.json') -Raw | ConvertFrom-Json
             if ($receipt.Action -cne $expected -or ($global:wmPowerTest.Events | Select-Object -Last 2) -join ',' -ne 'unregister,click') {throw 'Worker did not unregister and invoke the prepared control.'}
         }
-        Write-Host 'PASS: relocated power hook, generated worker entry point, safe principal, deferred action, confirmation refusal and final adjudication.'
+        # Exercise the real recovery startup and its actual helper dependency.
+        # Mock only the process/desktop observations; a missing module must fail
+        # here just as it does in the relocated native hook.
+        Copy-Item -LiteralPath (Join-Path $modules 'Recovery.ps1') -Destination (Join-Path $install 'acceptance/Recovery.ps1') -Force
+        'function Test-ExplorerShell { return (-not $global:wmPowerTest.Started) }' |
+            Add-Content -LiteralPath (Join-Path $install 'acceptance/Recovery.ps1')
+        @'
+function Test-ExplorerShell { return (-not $global:wmPowerTest.Started) }
+function Get-HostProcessIds { if ($global:wmPowerTest.Started) { return 42 } }
+function Get-HostLogLines { [pscustomobject]@{Message='InitialViewsReady pid=42 count=14 utcMs=1.'} }
+function Wait-Until { param($TimeoutMs,$Condition,$PollMs) & $Condition }
+function Start-Process {
+    param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+    $global:wmPowerTest.Started=$true
+    $process=[pscustomobject]@{}
+    $process | Add-Member ScriptMethod WaitForExit { param($Timeout) return $false }
+    return $process
+}
+'@ | Add-Content -LiteralPath (Join-Path $install 'acceptance/Common.ps1')
+        $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Started=$false;FlagReads=0;NeverLocks=$false;NoConfirmation=$false;Final=$false}
+        $output=Join-Path $powerScratch 'startup-dependencies'
+        [IO.Directory]::CreateDirectory($output) | Out-Null
+        & $hook -Context ([pscustomobject]@{Step=[pscustomobject]@{Id='power-lock'};OutputPath=$output})
+        if (-not $global:wmPowerTest.Started -or -not (Test-Path -LiteralPath (Join-Path $output 'session-lock.json'))) {throw 'Real power recovery startup was not exercised.'}
+        Write-Host 'PASS: relocated power hook, real recovery startup dependencies, generated worker entry point, safe principal, deferred action, confirmation refusal and final adjudication.'
     } finally {
         $env:LOCALAPPDATA=$originalLocal
         Remove-Variable wmPowerTest -Scope Global -ErrorAction SilentlyContinue

@@ -2,7 +2,7 @@ param([Parameter(Mandatory)]$Context)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $install=Join-Path $env:LOCALAPPDATA 'WindowManager-acceptance'
-foreach ($name in 'Common','Probes','Recovery','FreshSignIn','Power') { . (Join-Path $install "acceptance/$name.ps1") }
+foreach ($name in 'Common','Probes','Extended','Recovery','FreshSignIn','Power') { . (Join-Path $install "acceptance/$name.ps1") }
 $null=Assert-DisposableVm -Acknowledged
 $script:Acc=[pscustomobject]@{
     Install=$install; DataRoot=(Join-Path $env:LOCALAPPDATA 'SubZeroDev/WindowManager')

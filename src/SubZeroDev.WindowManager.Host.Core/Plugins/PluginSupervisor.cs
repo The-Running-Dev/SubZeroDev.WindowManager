@@ -486,7 +486,7 @@ public sealed class PluginSupervisor : IPluginSupervisor, IAsyncDisposable
         NamedPipeServerStream pipe, IWorkerProcess process, string token, string dataDirectory, CancellationToken ct)
     {
         var pluginId = worker.Status.PluginId;
-        _ = PumpStandardErrorAsync(pluginId, process.StandardError);
+        _ = WorkerStandardErrorPump.Start(pluginId, process.StandardError, _pluginLogs);
         _pluginLogs.Write(pluginId, "host", $"Started process {process.ProcessId}.");
 
         // The handshake deadline covers connecting and hello; the process ending fails it at once.
@@ -824,21 +824,6 @@ public sealed class PluginSupervisor : IPluginSupervisor, IAsyncDisposable
         catch (JsonException e)
         {
             _pluginLogs.Write(pluginId, "host", $"{WireErrorCodes.InvalidParams} Unreadable log message: {e.Message}");
-        }
-    }
-
-    private async Task PumpStandardErrorAsync(string pluginId, Stream stream)
-    {
-        try
-        {
-            using var reader = new StreamReader(stream);
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-            {
-                _pluginLogs.Write(pluginId, "stderr", line);
-            }
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException)
-        {
         }
     }
 

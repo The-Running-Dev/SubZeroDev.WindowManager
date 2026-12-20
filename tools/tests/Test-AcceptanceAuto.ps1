@@ -1024,4 +1024,15 @@ Pass 'Shell-role entry point requires matching native identities, a supported tr
 }
 Pass 'Folder entry point requires actual Explorer identity and unchanged shell ownership, with cleanup after success or failure.'
 . (Join-Path $PSScriptRoot 'Test-FreshSignIn.ps1')
-. (Join-Path $PSScriptRoot 'Test-PowerAcceptance.ps1')
+. (Join-Path $PSScriptRoot 'Test-NativeNotificationAcceptance.ps1')
+# A fresh runspace prevents earlier probes' imports from hiding a relocated
+# hook's missing dependencies.
+$powerCheck = [PowerShell]::Create()
+try {
+    $null = $powerCheck.AddScript({
+        param($tools, $modules)
+        . (Join-Path $tools 'tests/Test-PowerAcceptance.ps1')
+    }).AddArgument($tools).AddArgument($modules)
+    $powerCheck.Invoke() | Write-Output
+    if ($powerCheck.HadErrors) { throw ($powerCheck.Streams.Error | Out-String) }
+} finally { $powerCheck.Dispose() }

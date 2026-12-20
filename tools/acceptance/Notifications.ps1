@@ -111,6 +111,18 @@ function Invoke-ProbeNotificationSwitch {
     Close-OpenPopups
 }
 
+function Find-AcceptanceNotificationCentre {
+    param([string] $ItemName)
+    # Arrival toasts share the host's popup title. Resolve the actual centre on
+    # every poll: a toast can expire, and the centre can be recreated while the
+    # asynchronous native history read completes.
+    foreach ($candidate in @(Get-PopupWindows)) {
+        if (-not (Find-UiaItem -Handle $candidate.Handle -NameLike 'Clear all notifications')) { continue }
+        if ($ItemName -and -not (Find-UiaItem -Handle $candidate.Handle -NameLike $ItemName)) { continue }
+        return $candidate
+    }
+}
+
 function Invoke-ProbeNativeNotifications {
     Save-AcceptanceNotificationPlatform 'replacement-before'
     $probe = Join-Path $script:Acc.Install 'notification-fixture\probe'
@@ -131,9 +143,10 @@ function Invoke-ProbeNativeNotifications {
     $shot = Save-Screen 'native-notification-raised'
     $windows = Save-WindowDump 'native-notification-raised'
     Send-Chord 'WIN' 'N'
-    $popup = Wait-PopupOpen 8000
+    $popup = Wait-Until -TimeoutMs 8000 -Condition { Find-AcceptanceNotificationCentre }
     if (-not $popup) { throw 'The notification centre did not open with Win+N.' }
-    $seen = Wait-Until -TimeoutMs 90000 -PollMs 1000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $marker }
+    $seen = Wait-Until -TimeoutMs 90000 -PollMs 1000 -Condition { Find-AcceptanceNotificationCentre -ItemName $marker }
+    if ($seen) { $popup = $seen }
     $dump = Save-UiaDump $popup.Handle 'native-notification-centre'
     $centre = Save-Screen 'native-notification-centre'
     $explorerFree = -not (Get-Process explorer -ErrorAction SilentlyContinue)
