@@ -1,6 +1,6 @@
 # Monitor, DPI and full-screen test matrix
 
-The automated rows run in `MonitorTests` on every build. Extra monitors there are simulated through the test hook (`<hook>\monitors`), so the real display configuration is never touched; a simulated monitor has no taskbar and the shell refuses app bars on it, so its panels show as overlay. The manual rows need real hardware or a disruptive desktop action and are run by hand.
+The unit/desktop rows run in `MonitorTests` on every build. Extra monitors there are simulated through the test hook (`<hook>\monitors`), so the real display configuration is never touched; a simulated monitor has no taskbar and the shell refuses app bars on it, so its panels show as overlay. The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) records separate native Explorer-restart, Win+D and notification checks. Physical display rows still require the intended hardware; a disruptive desktop action alone no longer makes a row manual.
 
 Hardware available to the automated runs: one monitor, 3440 × 1440 at 125 % (120 DPI).
 
@@ -15,8 +15,8 @@ Hardware available to the automated runs: one monitor, 3440 × 1440 at 125 % (12
 | A real second monitor plugged in and out | S12.1 | Manual | Not run |
 | A real display at 150 % (change the scale in Settings, then back) | S12.2 | Manual | Not run |
 | A full-screen game or presentation on the primary monitor | S12.3 | Manual | Not run |
-| `explorer.exe` killed and restarted | S12.4 | Manual | Not run |
-| Win+D and a click on the desktop with a `desktop` panel shown | S12.6 | Manual | Not run |
-| Notifications reach the history with Explorer not running, and Windows shows its own pop-ups or not | S24.1 | Manual | Not run |
-| A worker started suspended and put in the job object keeps its package identity; starting an application by AUMID with the notification launch string reaches it | S24.1 | Manual | Not run |
-| Certificate trust, notification access and the notifications switch | S24.9 | Manual (Ben) | Not run |
+| `explorer.exe` killed and restarted | S12.4 | Native VM automation | r26 passed: Explorer/taskbar respawned, the same host survived, and no panel overlapped the restored taskbar |
+| Win+D and a click on the desktop with a `desktop` panel shown | S12.6 | Native VM automation | r26 replacement passed: normal window hid/restored, desktop panel stayed visible and remained below the normal window after a click |
+| Notifications reach the history with Explorer not running, and Windows shows its own pop-ups or not | S24.1 | Native VM automation | r26 producer failed; corrected r28 run is in progress. No native success claimed |
+| A worker started suspended and put in the job object keeps its package identity; starting an application by AUMID with the notification launch string reaches it | S24.1 | Native VM automation | r26 did not qualify activation; corrected r28 run is in progress |
+| Certificate trust, notification access and the notifications switch | S24.9 | External setup in the disposable VM; personal setup on the intended machine | r26 trust/access and switch-off passed; account restoration failed. Corrected r28 run is in progress |
