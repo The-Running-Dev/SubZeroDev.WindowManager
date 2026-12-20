@@ -155,6 +155,11 @@ function Invoke-ProbeNativeNotifications {
     $explorerFree = -not (Get-Process explorer -ErrorAction SilentlyContinue)
     Add-Observation 'S24.1' 'explorer-free-native-history' $(if ($seen -and $explorerFree) { 'Pass' } else { 'Fail' }) "Real Windows producer marker read by the production worker under its normal suspended/job launch; marker visible=$([bool]$seen); Explorer absent=$explorerFree." @($shot,$windows,$dump,$centre)
     if (-not $seen) { throw 'The production worker did not expose the real Windows notification in its centre.' }
+    # AUMID activation may reuse a running application. Close only our producer
+    # after its real history is visible, leaving the notification and marker in
+    # place, so the subsequent UI click must launch it and produce a receipt.
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction Stop }
+    if (-not $process.WaitForExit(10000)) { throw 'The native notification producer did not exit before the activation check.' }
     # Native history arrives asynchronously and resizes this bottom-anchored
     # popup. Do not send a physical click to a stale, moving UIA rectangle.
     $clickState = @{ Previous = '' }
@@ -182,7 +187,7 @@ function Invoke-ProbeNativeNotifications {
         $activationEvidence += Save-WindowDump 'native-notification-activation-failed'
         foreach ($candidate in @(Get-PopupWindows)) { $activationEvidence += Save-UiaDump $candidate.Handle 'native-notification-activation-failed' }
     }
-    Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'Clicking the actual notification must activate the producer by its registered AUMID; a new producer invocation writes the activation receipt.' $activationEvidence
+    Add-Observation 'S24.1' 'native-aumid-activation' $(if ($activated) { 'Pass' } else { 'Fail' }) 'With the original producer stopped and its real Windows history retained, clicking the actual notification must launch it by its registered AUMID and write an independent activation receipt.' $activationEvidence
     } finally {
         if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         Save-AcceptanceNotificationPlatform 'replacement-after'

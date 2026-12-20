@@ -14,9 +14,11 @@
         param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru)
         Assert-True (-not (Test-Path (Join-Path $probe 'probe-output.txt'))) 'old producer output cannot satisfy readiness'
         [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), "ownShown: True`nacceptanceMarker: $marker")
-        [pscustomobject]@{Id=77;HasExited=$false}
+        $script:NativeProducer=[pscustomobject]@{Id=77;HasExited=$false}
+        $script:NativeProducer | Add-Member ScriptMethod WaitForExit { param($Milliseconds) return $this.HasExited }
+        $script:NativeProducer
     }
-    function Stop-Process { param($Id,[switch]$Force,$ErrorAction) $script:NativeStopped=($Id -eq 77) }
+    function Stop-Process { param($Id,[switch]$Force,$ErrorAction) $script:NativeStopped=($Id -eq 77); if ($script:NativeStopped) { $script:NativeProducer.HasExited=$true } }
     function Get-Process { param($Name,$ErrorAction) }
     function Send-Chord { param($Modifier,$Key) }
     function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{Handle=101} }
@@ -52,6 +54,7 @@
     function Get-ForegroundInfo { [pscustomobject]@{Handle=$(if ($script:NativeCase -eq 'unfocused') {101} elseif ($script:NativeCase -eq 'recreated') {203} else {202})} }
     function Click-At {
         param($X,$Y)
+        Assert-True $script:NativeStopped 'the producer has exited before activation so an existing instance cannot consume the launch'
         Assert-True ($script:ButtonReads -ge 2) 'native notification button settles before the physical click'
         if ($script:NativeCase -eq 'moving') { Assert-True ($script:ButtonReads -ge 3) 'a moved button requires a new stable rectangle' }
         $script:NativeClicked=$true

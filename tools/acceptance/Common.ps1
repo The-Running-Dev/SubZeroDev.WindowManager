@@ -476,14 +476,14 @@ function Release-AcceptanceShellRuntime {
 
 function Stop-WindowManager {
     param([switch] $PreserveShellRuntime)
-    # Both processes supervise each other. A host can replace Guardian after
-    # Guardian has exited but before we stop the host. Drain both repeatedly,
-    # then require a quiet interval longer than the one-second relaunch delay.
+    # Stop the host first: killing Guardian first lets a still-live host queue
+    # its replacement. Drain both peers repeatedly, including slow VM starts,
+    # before allowing the next fixture to compete for Guardian's mutex.
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $quiet = [Diagnostics.Stopwatch]::StartNew()
     while ($deadline.Elapsed.TotalSeconds -lt 30) {
         $found = $false
-        foreach ($name in 'SubZeroDev.WindowManager', 'SubZeroDev.WindowManager.Host') {
+        foreach ($name in 'SubZeroDev.WindowManager.Host', 'SubZeroDev.WindowManager') {
             foreach ($process in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
                 $found = $true
                 Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
@@ -491,13 +491,13 @@ function Stop-WindowManager {
             }
         }
         if ($found) { $quiet.Restart() }
-        elseif ($quiet.Elapsed.TotalSeconds -ge 2) {
+        elseif ($quiet.Elapsed.TotalSeconds -ge 5) {
             if (-not $PreserveShellRuntime) { Release-AcceptanceShellRuntime }
             return
         }
         Start-Sleep -Milliseconds 100
     }
-    throw 'Guardian and Host did not remain stopped for two seconds within the 30-second acceptance shutdown deadline.'
+    throw 'Guardian and Host did not remain stopped for five seconds within the 30-second acceptance shutdown deadline.'
 }
 
 # ---------------------------------------------------------------- fixture windows (plain Win32 apps)

@@ -86,8 +86,8 @@ Pass 'every command the scripts call is defined in them or installed.'
     function Get-Process {
         param([string[]]$Name)
         Assert-Equal $Name.Count 1 'Guardian and host must be stopped separately'
-        if ($Name[0] -eq 'SubZeroDev.WindowManager.Host') {
-            Assert-True ($script:shutdownEvents -contains 'wait:Guardian') 'Guardian has fully exited before host enumeration'
+        if ($Name[0] -eq 'SubZeroDev.WindowManager') {
+            Assert-True ($script:shutdownEvents -contains 'wait:Host') 'Host has fully exited before Guardian enumeration, preventing its delayed Guardian relaunch'
         }
         if ($script:stopped.ContainsKey($Name[0])) {
             if ($Name[0] -eq 'SubZeroDev.WindowManager' -and $script:stopped.ContainsKey('SubZeroDev.WindowManager.Host') -and -not $script:respawned) {
@@ -110,12 +110,12 @@ Pass 'every command the scripts call is defined in them or installed.'
     }
     function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
     Stop-WindowManager
-    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement,release:Runtime' 'shutdown drains a Guardian relaunched by the dying host before releasing the application broker'
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:42,wait:Host,stop:41,wait:Guardian,stop:43,wait:Replacement,release:Runtime' 'shutdown drains a Guardian relaunched by the dying host before releasing the application broker'
     $script:shutdownEvents = @()
     $script:stopped = @{}
     $script:respawned = $false
     Stop-WindowManager -PreserveShellRuntime
-    Assert-Equal ($script:shutdownEvents -join ',') 'stop:41,wait:Guardian,stop:42,wait:Host,stop:43,wait:Replacement' 'a fixture restart drains both peers while retaining the Windows application broker'
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:42,wait:Host,stop:41,wait:Guardian,stop:43,wait:Replacement' 'a fixture restart drains both peers while retaining the Windows application broker'
 }
 Pass 'actual shutdown entry point waits for both peers and drains a late Guardian relaunch.'
 
