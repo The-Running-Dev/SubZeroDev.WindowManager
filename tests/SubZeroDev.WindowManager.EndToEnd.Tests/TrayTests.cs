@@ -39,7 +39,7 @@ public sealed class TrayTests
         layout["id"] = "subzerodev.default";
         layout["panels"]![0]!["placement"] = new JsonObject
         {
-            ["float"] = new JsonObject { ["x"] = 0, ["y"] = 200, ["width"] = 1024, ["height"] = 40 },
+            ["float"] = new JsonObject { ["x"] = 0, ["y"] = 200, ["width"] = 800, ["height"] = 40 },
         };
         layout["panels"]![0]!["behaviour"] = "overlay";
         run.WriteDataFile(Path.Combine("layouts", "subzerodev.default.json"), layout.ToJsonString());
@@ -60,7 +60,7 @@ public sealed class TrayTests
             {
                 var button = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
                     new PropertyCondition(AutomationElement.NameProperty, $"Native-like {id}"));
-                return button is not null && button.Current.BoundingRectangle.Width > 0;
+                return button is not null && !button.Current.IsOffscreen && button.Current.BoundingRectangle.Width > 0;
             }, $"the actual third-party tray button {id} in the UI Automation tree");
         }
 

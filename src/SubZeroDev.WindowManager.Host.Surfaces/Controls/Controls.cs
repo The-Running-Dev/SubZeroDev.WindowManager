@@ -329,7 +329,7 @@ public sealed partial class WmThumbnail : Control
 }
 
 /// <summary>
-/// A <c>Stack</c> element. Its template must hold a <see cref="StackPanel"/> named <c>PART_Items</c>;
+/// A <c>Stack</c> element. Its template must hold a <see cref="WmFitPanel"/> or <see cref="StackPanel"/> named <c>PART_Items</c>;
 /// the children are placed there whenever the template is applied.
 /// </summary>
 public sealed partial class WmStack : Control
@@ -340,7 +340,7 @@ public sealed partial class WmStack : Control
         DependencyProperty.Register(nameof(Orientation), typeof(Orientation), typeof(WmStack),
             new PropertyMetadata(Orientation.Horizontal, (d, _) => ((WmStack)d).UpdateOrientation()));
 
-    private StackPanel? _items;
+    private Panel? _items;
 
     public WmStack()
     {
@@ -360,7 +360,7 @@ public sealed partial class WmStack : Control
     {
         base.OnApplyTemplate();
         _items?.Children.Clear();
-        _items = GetTemplateChild(ItemsPart) as StackPanel;
+        _items = GetTemplateChild(ItemsPart) as Panel;
         if (_items is null)
         {
             return;
@@ -376,9 +376,14 @@ public sealed partial class WmStack : Control
 
     private void UpdateOrientation()
     {
-        if (_items is not null)
+        switch (_items)
         {
-            _items.Orientation = Orientation;
+            case WmFitPanel fit:
+                fit.Orientation = Orientation;
+                break;
+            case StackPanel stack:
+                stack.Orientation = Orientation;
+                break;
         }
     }
 }
