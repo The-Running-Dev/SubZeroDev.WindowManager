@@ -42,9 +42,9 @@ function Install-Candidate {
 }
 try {
     switch ($id) {
-        'power-prepare' {
+        { $_ -in 'power-prepare','native-prepare' } {
             Install-Candidate
-            foreach ($name in 'Common','Probes') { . (Join-Path $install "acceptance/$name.ps1") }
+            foreach ($name in 'Common','Probes','Recovery') { . (Join-Path $install "acceptance/$name.ps1") }
             $null=Assert-DisposableVm -Acknowledged
             if (-not (Test-ExplorerShell) -or @(Get-HostProcessIds).Count -or [string](Get-ShellRegistration) -like '*SubZeroDev.WindowManager*') {
                 throw 'Focused power checks require the restored clean Explorer checkpoint.'
@@ -76,4 +76,4 @@ finally {
 }
 
 . (Join-Path $install 'scenario-suite/summary.ps1')
-if ($id -ne 'power-prepare') { Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $id }
+if ($id -notin 'power-prepare','native-prepare') { Write-AcceptanceSummary -Results $results -OutputPath $Context.OutputPath -Step $id }

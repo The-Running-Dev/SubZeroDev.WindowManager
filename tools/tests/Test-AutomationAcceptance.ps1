@@ -34,6 +34,13 @@ if (($focused.Steps.Id -join ',') -ne 'power-prepare,power-lock,power-signout,po
     (($focused.Steps | Select-Object -Skip 1 | ConvertTo-Json -Depth 10) -ne ($power | ConvertTo-Json -Depth 10))) {
     throw 'The focused scenario must retain the actual power checks and transitions.'
 }
+$nativePath = & (Join-Path $tools 'Stage-AutomationAcceptance.ps1') -OutputDirectory (Join-Path $temp 'native') -BundlePath (Join-Path $stage 'artifacts/bundle.zip') -Scenario Native
+$native = Get-Content -LiteralPath $nativePath -Raw | ConvertFrom-Json
+if (($native.Steps.Id -join ',') -ne 'notification-trust,native-prepare,native-run,power-lock,power-signout,power-restart,power-shutdown,power-final' -or
+    (($native.Steps | Select-Object -Skip 3 | ConvertTo-Json -Depth 10) -ne ($power | ConvertTo-Json -Depth 10)) -or
+    -not (Test-Path -LiteralPath (Join-Path (Split-Path $nativePath -Parent) 'tools/automation/native.ps1'))) {
+    throw 'Focused native checks must retain notification trust and every independent power transition.'
+}
 function Expect-Failure([scriptblock]$Action, [string]$Message) {
     try { & $Action | Out-Null } catch {
         if ($_.Exception.Message -like "*$Message*") { return }
@@ -116,6 +123,22 @@ try {
     Expect-Failure { Write-AcceptanceSummary -Results $guestResults -OutputPath $temp -Step 'signin-final' -RequireSuccess } '1 checks failed'
     $global:wmAutomationTest.Mode = 'Empty'
     Expect-Failure { Run-Hook 'coexistence' } 'empty or malformed'
+    # Execute the prepare hook with only disposable desktop observations replaced.
+    # Test-ExplorerShell must come from the imported Recovery module.
+    $mockSuite = Join-Path $temp 'prepare-suite'
+    [IO.Directory]::CreateDirectory((Join-Path $mockSuite 'acceptance')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $tools 'automation/summary.ps1') -Destination $mockSuite
+    'function Assert-DisposableVm { param([switch]$Acknowledged) }; function Get-HostProcessIds { @() }; function Get-ShellRegistration { $null }' | Set-Content (Join-Path $mockSuite 'acceptance/Common.ps1')
+    '' | Set-Content (Join-Path $mockSuite 'acceptance/Probes.ps1')
+    'function Test-ExplorerShell { $true }' | Set-Content (Join-Path $mockSuite 'acceptance/Recovery.ps1')
+    '' | Set-Content (Join-Path $mockSuite 'Invoke-AcceptanceAuto.ps1')
+    Compress-Archive -Path (Join-Path $mockSuite '*') -DestinationPath (Join-Path $packages 'suite/suite.zip') -Force
+    $prepareContext=[pscustomobject]@{Step=[pscustomobject]@{Id='power-prepare'};OutputPath=$temp;PackagesDirectory=$packages}
+    & $hook -Context $prepareContext
+    # A dirty desktop must still be refused by the actual prepare entry point.
+    'function Test-ExplorerShell { $false }' | Set-Content (Join-Path $mockSuite 'acceptance/Recovery.ps1')
+    Compress-Archive -Path (Join-Path $mockSuite '*') -DestinationPath (Join-Path $packages 'suite/suite.zip') -Force
+    Expect-Failure { & $hook -Context $prepareContext } 'restored clean Explorer checkpoint'
     Remove-Item -LiteralPath (Join-Path $packages 'suite/suite.zip')
     Expect-Failure { Run-Hook 'coexistence' } 'does not exist'
     'PASS: real pinned bundle staging, corruption/overwrite refusal, hook phases, evidence, inconclusive summaries, deferred final failure and missing observations.'

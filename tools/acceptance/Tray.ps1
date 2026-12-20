@@ -176,7 +176,13 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
     [void]$script:Acc.Fixtures.Add($process)
     try {
         $item = Wait-Until -TimeoutMs 15000 -Condition { Find-NativeTrayIcon $name }
-        if (-not $item) { throw 'The real Shell_NotifyIcon icon did not reach the replacement panel.' }
+        if (-not $item) {
+            Save-Screen 'native-tray-add-failed' | Out-Null
+            foreach ($panel in @(Get-HostWindows | Where-Object Title -like 'SubZeroDev.WindowManager panel*')) {
+                Save-UiaDump $panel.Handle 'native-tray-add-failed' | Out-Null
+            }
+            throw 'The real Shell_NotifyIcon icon did not reach the replacement panel.'
+        }
         Add-Observation 'S19.1' 'native-tray-add' Pass 'An independent NotifyIcon app appeared with its actual tooltip.' @($events,(Save-Screen 'native-tray-added'))
         $point = Get-Center $item
         Click-At $point.X $point.Y
