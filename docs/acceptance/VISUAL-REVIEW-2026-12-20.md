@@ -95,3 +95,17 @@ All five pictures were directly inspected from [run 50661899330](https://github.
 | Replacement Retro | `replacement-run-preset-retro-20261220-184301-864.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 Separate appearance review: **5/5 Pass**. The five raw Inconclusive appearance observations remain unchanged. This review does not clear the three software failures or qualify the later stages that did not execute; see the native ledger. Still images do not establish animation or physical GPU/display behavior.
+
+## r39 repeat
+
+All five pictures were directly inspected from [Full run 50675708410](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50675708410). The retained 843,057,121-byte archive has SHA-256 `9555feeae6b0cdddcda3096c82e18adfc9fefa9bb7bc0bfa79981035424cdb4a`. Paths below are relative to `guest-evidence/Standard/signin-budget/acceptance-results`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261220-204056-479.png` | Pass: readable Apps and clock above Explorer's separate taskbar; no loading placeholders. |
+| Coexistence Glass | `coexistence-preset-glass-20261220-204136-341.png` | Pass: rounded charcoal panel with readable controls and wallpaper outside the inset corners. |
+| Coexistence Retro | `coexistence-preset-retro-20261220-204140-058.png` | Pass: square gray classic controls above Explorer's separate taskbar. |
+| Replacement Glass | `replacement-run-preset-glass-20261220-205027-611.png` | Pass: rounded charcoal bottom panel, readable controls and no Explorer taskbar. |
+| Replacement Retro | `replacement-run-preset-retro-20261220-205031-210.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. Raw CSV observations remain unchanged. This does not clear the fresh sign-in recovery failure or qualify later stages that did not execute, animation, or physical GPU/display behavior.

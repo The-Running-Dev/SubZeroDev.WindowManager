@@ -53,8 +53,30 @@ internal static unsafe partial class RecoveryDialog
         ShowWindow(window, 1);
         var raised = SetWindowPos(window, -1 /* HWND_TOPMOST */, 0, 0, 0, 0,
             0x43 /* SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW */);
-        var foreground = SetForegroundWindow(window);
-        _log?.Invoke($"Recovery dialog {window}: raised={raised}, foreground={foreground}.");
+        SetForegroundWindow(window);
+        var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var currentThread = GetCurrentThreadId();
+        // After a real sign-in Explorer can own the foreground input queue.
+        // Windows may report a successful raise without making us topmost.
+        // Use the same short-lived queue attachment as host activation, then
+        // detach before returning to the modal loop. Never inject keyboard input.
+        var attached = GetForegroundWindow() != window && foregroundThread != 0 &&
+            foregroundThread != currentThread && AttachThreadInput(currentThread, foregroundThread, true);
+        if (attached)
+        {
+            try
+            {
+                SetForegroundWindow(window);
+                raised = SetWindowPos(window, -1, 0, 0, 0, 0, 0x43);
+            }
+            finally
+            {
+                AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
+        var foreground = GetForegroundWindow() == window;
+        var topmost = (GetWindowLongW(window, -20 /* GWL_EXSTYLE */) & 8 /* WS_EX_TOPMOST */) != 0;
+        _log?.Invoke($"Recovery dialog {window}: raised={raised}, foreground={foreground}, topmost={topmost}, inputAttached={attached}.");
         return 0;
     }
 
@@ -86,6 +108,15 @@ internal static unsafe partial class RecoveryDialog
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool on);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowLongW(nint window, int index);
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int MessageBoxW(nint owner, string text, string caption, uint type);
 }
