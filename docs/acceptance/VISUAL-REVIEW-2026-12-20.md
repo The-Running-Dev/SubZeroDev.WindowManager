@@ -1,5 +1,19 @@
 # Static visual review — r26 through r41
 
+## r41 retry — direct appearance review
+
+Directly inspected all five images from [retry 50701842087](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50701842087), archive SHA-256 `e78ef55fd5158b7380e279b5a41cbf2923afd273a86281e7879e00ae1a41e4c7`. Paths are relative to `guest-evidence/Standard`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence/acceptance-results/coexistence-coexistence-20261221-005115-232.png` | Pass: readable Apps and clock with a separate Explorer taskbar. |
+| Coexistence Glass | `coexistence/acceptance-results/coexistence-preset-glass-20261221-005154-442.png` | Pass: readable rounded charcoal panel. |
+| Coexistence Retro | `coexistence/acceptance-results/coexistence-preset-retro-20261221-005158-125.png` | Pass: readable gray beveled controls. |
+| Replacement Glass | `replacement/acceptance-results/replacement-run-preset-glass-20261221-010045-772.png` | Pass: one rounded WindowManager panel, no Explorer taskbar. |
+| Replacement Retro | `replacement/acceptance-results/replacement-run-preset-retro-20261221-010049-343.png` | Pass: one gray classic panel, no Explorer taskbar. |
+
+Separate appearance result: **5/5 Pass**. The five raw Inconclusive rows are unchanged. This failed run did not qualify fresh held-Shift sign-in or the later power stages.
+
 All five images were directly inspected from [native run 50555583572](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50555583572), artifact `vm-evidence-50555583572-1-SzaVerify01`. The downloaded evidence ZIP has SHA-256 `55aa399886b5b4bf3f9fdf9e306938d7ad9e28f81eb922c60c8ac87944b9684c`. Paths below are relative to `guest-evidence/Standard`.
 
 | Check | Screenshot | Direct result |

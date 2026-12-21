@@ -5,11 +5,12 @@ public static class ShiftEscape
 {
     public static async Task<bool> ReadAsync(Func<bool> held, Func<bool> inputDesktopActive, Func<Task> poll)
     {
-        if (inputDesktopActive()) { return held(); }
+        if (inputDesktopActive() && held()) { return true; }
 
         // A shell may start on Default while Winlogon still owns input. A zero
         // key state then means unreadable, not released. Bound the transition
-        // wait and allow a fresh keyboard edge after Windows resets its state.
+        // wait and allow a fresh keyboard edge after Windows resets its state,
+        // including when the desktop became active before the first key read.
         for (var i = 0; i < 50 && !inputDesktopActive(); i++) { await poll(); }
         for (var i = 0; i < 21; i++)
         {

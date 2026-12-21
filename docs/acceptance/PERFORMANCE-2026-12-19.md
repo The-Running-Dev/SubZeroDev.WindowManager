@@ -1,5 +1,9 @@
 # Heartbeat, DWM and 300-window performance investigation
 
+## r41 full retry — 21 December
+
+The latest cumulative host log from failed [retry 50701842087](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50701842087) contains zero `HeartbeatSchedulerDelayed` and zero `ThumbnailUnavailable` entries. Three unchanged-worker, unprofiled ten-second notification-idle samples measured **0.000%, 0.156%, 0.936%** of one core, each below the unchanged 2% limit. One unknown `0xC18C` taskbar message was ignored; two trace-file-already-exists entries followed intentional host restarts. These observations do not qualify universal taskbar decoding, physical GPU cloaking or the fresh sign-in/power stages that did not pass. Complete archive SHA-256: `e78ef55fd5158b7380e279b5a41cbf2923afd273a86281e7879e00ae1a41e4c7`.
+
 Current qualification and bundle provenance are in the [native VM ledger](NATIVE-VM-2026-12-20.md). The dated runs and r17 instructions below are retained investigation history; use [VM-START-HERE](VM-START-HERE.md) for the current candidate.
 
 The native r16 run completed: 50 Pass, 0 Fail, 9 Inconclusive and 9 Skipped. It recorded no heartbeat scheduler-delay warnings or DWM thumbnail refusals. [The r16 evidence assessment](R16-RESULTS-2026-12-19.md) separates those results from the remaining visual, badge and hardware acceptance gates. The next candidate must rerun the corrected paint and badge checks; a green orchestration run alone does not close acceptance. The current downloadable candidate's exact build commit, workflow run and SHA-256 are recorded in [bootstrap-build.json](bootstrap-build.json).

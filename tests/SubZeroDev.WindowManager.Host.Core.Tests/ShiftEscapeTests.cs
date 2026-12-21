@@ -4,13 +4,29 @@ namespace SubZeroDev.WindowManager.Host.Core.Tests;
 
 public sealed class ShiftEscapeTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_interactive_desktop_reads_the_real_key_without_a_startup_delay(bool held)
+    [Fact]
+    public async Task A_held_key_on_an_interactive_desktop_bypasses_without_a_delay()
     {
-        Assert.Equal(held, await ShiftEscape.ReadAsync(() => held, () => true,
-            () => throw new InvalidOperationException("An established desktop must not wait.")));
+        Assert.True(await ShiftEscape.ReadAsync(() => true, () => true,
+            () => throw new InvalidOperationException("An already held key must not wait.")));
+    }
+
+    [Fact]
+    public async Task An_already_active_sign_in_desktop_waits_for_the_first_fresh_key_edge()
+    {
+        var ticks = 0;
+        Assert.True(await ShiftEscape.ReadAsync(() => ticks >= 15, () => true,
+            () => { ticks++; return Task.CompletedTask; }));
+        Assert.Equal(15, ticks);
+    }
+
+    [Fact]
+    public async Task An_active_desktop_without_shift_has_a_bounded_key_window()
+    {
+        var ticks = 0;
+        Assert.False(await ShiftEscape.ReadAsync(() => false, () => true,
+            () => { ticks++; return Task.CompletedTask; }));
+        Assert.Equal(21, ticks);
     }
 
     [Fact]
