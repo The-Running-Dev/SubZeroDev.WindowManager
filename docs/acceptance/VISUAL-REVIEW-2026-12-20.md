@@ -1,4 +1,18 @@
-# Static visual review — r26 through r41
+# Static visual review — r26 through r45
+
+## r45 Full — direct appearance review
+
+All five original PNGs were directly inspected from successful [Full run 50745693862](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50745693862), artifact `vm-evidence-50745693862-1-SzaVerify01`. The retained host ZIP has SHA-256 `b3a6bc0a6af04f887b25a48503a403e22171ef18d366a1f8023152f77b2c8dd4`. These cumulative copies are relative to `guest-evidence/Standard/power-final/acceptance-results`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence-coexistence-20261221-070207-642.png` | Pass: Apps and clock loaded on a straight dark panel, separate Explorer taskbar; no unfinished startup placeholder. |
+| Coexistence Glass | `coexistence-preset-glass-20261221-070247-071.png` | Pass: rounded charcoal panel with readable controls and wallpaper outside its inset corners above Explorer. |
+| Coexistence Retro | `coexistence-preset-retro-20261221-070250-748.png` | Pass: square gray panel, readable Apps/clock and classic beveled controls above Explorer. |
+| Replacement Glass | `replacement-run-preset-glass-20261221-071214-349.png` | Pass: one rounded charcoal panel with readable Apps/clock and wallpaper outside its corners; Explorer's taskbar is absent. |
+| Replacement Retro | `replacement-run-preset-retro-20261221-071217-957.png` | Pass: one square gray panel with readable classic controls; Explorer's taskbar is absent. |
+
+Separate appearance result: **5/5 Pass**. The five raw Inconclusive appearance rows remain unchanged. The sixth Inconclusive row is an unknown taskbar diagnostic, separately assessed in the [native ledger](NATIVE-VM-2026-12-20.md#r45-full-qualification--21-december). Still images do not establish animation, physical mixed-DPI displays or intended-GPU behavior; live hover and Alt+Tab repaint checks have separate passing native evidence.
 
 ## r41 retry — direct appearance review
 

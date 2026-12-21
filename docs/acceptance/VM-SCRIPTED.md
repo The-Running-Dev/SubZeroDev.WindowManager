@@ -65,6 +65,8 @@ Verdicts: **Pass** (the scripted observation held), **Fail**, **Inconclusive** (
 
 The [native ledger](NATIVE-VM-2026-12-20.md) and [dated visual review](VISUAL-REVIEW-2026-12-20.md) separate executed software checks, reviewed screenshots and physical-device requirements. A saved report's generic "Still manual" list is not a newer acceptance decision.
 
+r45 completed all seventeen stages on Beast/SzaVerify01. All five appearance images and the additional unknown-message diagnostic pass separate review; the raw six Inconclusive rows remain unchanged. Four coexistence skips are covered by replacement results; two physical exclusive-fullscreen skips remain. The ledger records the exact source pins, archive hash and independent session-transition receipts. Remaining qualification is physical-device and intended-installation coverage listed in [the manual](VM-MANUAL.md#finish-on-the-intended-machine).
+
 - S24.1 and S24.9 are automated in the disposable fixture, including trust/access setup. Their current native verdict is in the ledger. Trusting a certificate and granting access on a personal installation remain the account owner's choice; issue #28's daily-use observation remains open.
 - S27.4: radios, DDC/CI monitors and a built-in panel are physical hardware.
 - New appearance evidence is assessed directly from screenshots, with separate review records rather than rewriting the raw observations. Native jump-list execution and badge states are automated; jump lists remain the implemented readable subset.

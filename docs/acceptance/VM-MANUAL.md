@@ -132,8 +132,8 @@ alone does not qualify acceptance.
 
 ## Finish on the intended machine
 
-After the complete VM run and its separate appearance review pass, record the
-following against the same candidate. A missing device is an exclusion, not a
+r45 has passed the complete VM run and its separate appearance/diagnostic review.
+Record the following against the same candidate. A missing device is an exclusion, not a
 passing observation. Keep the device model, Windows build, driver version and
 exact observed result with the evidence.
 
