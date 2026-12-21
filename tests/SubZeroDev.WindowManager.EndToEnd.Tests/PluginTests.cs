@@ -71,7 +71,11 @@ public sealed partial class PluginTests
         Assert.Contains("fontSize", text, StringComparison.Ordinal);
         Assert.Contains("dropped", text, StringComparison.OrdinalIgnoreCase);
 
-        var status = await run.WaitForAsync(_ => true, Startup);
+        // Rejection logging precedes the UI's coalesced state update and its next status snapshot.
+        // The fixture sends no further valid views or patches, so a stale/invalid overwrite cannot
+        // recover to "ok" and satisfy this wait.
+        var status = await run.WaitForAsync(s => HostRun.Texts(s, TestPlugin) is [var shown]
+            && shown.SequenceEqual(["ok"]), Startup);
         Assert.Equal(["ok"], Assert.Single(HostRun.Texts(status, TestPlugin)));
         Assert.Equal(0, await run.StopAsync());
     }
