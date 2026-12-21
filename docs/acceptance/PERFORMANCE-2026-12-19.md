@@ -92,3 +92,26 @@ VM trace 50587686150 completed with the profiler runtime isolated from product p
 [Windows kernel trace 50599947012](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50599947012) completed against the unchanged r30 notification worker. Its CPU-stack report contains 275 sampled milliseconds: 162 ms exclusive in `clrjit`, 68 ms exclusive in `coreclr`, and 265 ms inclusive on threads named `.NET Tiered Compilation Worker`. Unlike the earlier thread-time report, these are sampled CPU stacks. Fourteen instrumented ten-second process measurements include one interval at 2.03% of one core; they remain diagnostic, not acceptance measurements.
 
 The notification executable now disables tiered compilation through its generated runtime configuration. This makes methods compile once, avoiding background recompilation in a mostly idle worker. It is scoped to this executable; it does not change the below-2% idle limit, skip samples, cache notification history, or change polling. Startup and unprofiled native CPU still require the new candidate's checks before this correction can be called qualified. The setting and its startup tradeoff follow [Microsoft's compilation configuration documentation](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation).
+
+## r41 CI measurements
+
+All seven checks passed on PR head `fb48b1f9e4ce485863d207b9fb1464ffaed8b01c`: [CI 50694613906](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50694613906) and [release 50694613904](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50694613904). The retained `budgets` artifact records three samples on four-processor runner `runnervm8z2it`. Replacement startup and tracking-only checks passed on their first attempts; no budget or tolerance was changed.
+
+| Measurement | Median | Maximum | Unchanged budget |
+| --- | --- | --- | --- |
+| Startup | 1416 ms | 1424 ms | 2400 ms |
+| Host private memory | 44.06 MB | 44.77 MB | 73 MB |
+| Host idle, one core | 5.65% | 5.99% | 6.5% |
+| Replacement startup | 2556 ms | 2581 ms | 12220 ms |
+| Tracking-only 300-window host memory | 47.07 MB | 47.43 MB | 73 MB |
+| Tracking-only 300-window host idle, one core | 3.49% | 3.91% | 6.5% |
+
+The separate C7 strip experiment drew all 300 buttons in every sample. Median/max draw time was 848.23/907.61 ms, host private memory 89.88/93.40 MB and snapshot-paused idle 1.67%/1.74% of one core. With diagnostic snapshots active, median/max idle was 23.82%/24.44%. These are diagnostic comparisons on this CI runner, not a controlled comparison with older runs or physical-reference qualification. C7 still has no new threshold. The earlier ten-sample CI result remains separate; the current unprofiled native notification, heartbeat and DWM results belong in the native execution ledger.
+
+## r41 first Full native measurements
+
+[Run 50694929718](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50694929718) retained three notification-worker samples of **0.156%, 0.000% and 0.624% of one core**, each over ten seconds with one unchanged worker. All passed the original strict <2% gate. The latest retained `signin-missing/logs/host-20261220.log` contains **zero `HeartbeatSchedulerDelayed`**, one `ThumbnailUnavailable` and one `TaskbarMessageUndecoded`; this is not a warning-free log claim.
+
+The thumbnail warning occurs during the other-desktop activation probe, immediately before its source window disappears. That probe explicitly qualifies card activation without inferring live pixels for a hidden window; the separate Alt+Tab live-paint probe passed. The undecoded message `0xC18C` occurs during the real Win+E folder-opening probe. Its format remains unknown and is ignored; the independent native progress/overlay transport probe passed. Neither warning is relabelled as a decoded message or live cross-desktop DWM support.
+
+This Full run stopped on a reboot input-worker fixture failure after ten stages. These measurements do not qualify the unexecuted fresh held-Shift, final sign-in or power stages, continuous reliability, or physical reference performance.

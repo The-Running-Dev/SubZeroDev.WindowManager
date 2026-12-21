@@ -1,4 +1,4 @@
-# Static visual review — r26 through r40
+# Static visual review — r26 through r41
 
 All five images were directly inspected from [native run 50555583572](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50555583572), artifact `vm-evidence-50555583572-1-SzaVerify01`. The downloaded evidence ZIP has SHA-256 `55aa399886b5b4bf3f9fdf9e306938d7ad9e28f81eb922c60c8ac87944b9684c`. Paths below are relative to `guest-evidence/Standard`.
 
@@ -123,3 +123,17 @@ All five pictures were directly inspected from [Full run 50684954832](https://gi
 | Replacement Retro | `replacement/acceptance-results/replacement-run-preset-retro-20261220-221952-461.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
 
 Separate appearance review: **5/5 Pass**. The five raw Inconclusive rows remain unchanged. This does not clear the tray failure or the failed held-Shift sign-in, nor qualify the unexecuted stages or the r41 candidate. Still images do not establish animation or physical GPU/display behavior.
+
+## r41 first Full run
+
+All five pictures were directly inspected from [Full run 50694929718](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50694929718). The retained 962,626,270-byte archive has SHA-256 `e9ce04854f2b69c94101df12453dd234906a189a5027a5b1f38e44cbbc753369`. Paths are relative to `guest-evidence/Standard`.
+
+| Check | Screenshot | Direct result |
+| --- | --- | --- |
+| Coexistence | `coexistence/acceptance-results/coexistence-coexistence-20261220-234534-925.png` | Pass: readable Apps and clock above Explorer's separate taskbar; no loading placeholders. |
+| Coexistence Glass | `coexistence/acceptance-results/coexistence-preset-glass-20261220-234614-267.png` | Pass: rounded charcoal panel with readable controls and wallpaper outside the inset corners. |
+| Coexistence Retro | `coexistence/acceptance-results/coexistence-preset-retro-20261220-234617-960.png` | Pass: square gray classic controls above Explorer's separate taskbar. |
+| Replacement Glass | `replacement/acceptance-results/replacement-run-preset-glass-20261220-235504-907.png` | Pass: rounded charcoal bottom panel, readable controls and no Explorer taskbar. |
+| Replacement Retro | `replacement/acceptance-results/replacement-run-preset-retro-20261220-235508-475.png` | Pass: square gray bottom panel, readable classic controls and no Explorer taskbar. |
+
+Separate appearance review: **5/5 Pass**. Raw CSV observations remain unchanged. The input-worker fixture failure prevented fresh held-Shift and subsequent stages from executing; this review does not qualify those stages, animation or physical GPU/display behavior.
