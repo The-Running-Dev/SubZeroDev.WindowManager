@@ -34,7 +34,9 @@ public sealed class WorkerLauncherTests
         var remaining = launcher.JobProcessIds();
         Assert.DoesNotContain(first.ProcessId, remaining);
         Assert.Contains(second.ProcessId, remaining);
-        Assert.Equal(2, remaining.Count);
+        // Windows may add a console helper to this job. Require the retained
+        // worker and its child without assuming an exact OS-owned process count.
+        Assert.True(remaining.Count >= 2, "The other worker and its descendants must remain alive.");
         foreach (var process in captured)
         {
             if (!remaining.Contains(process.Id)) Assert.True(process.WaitForExit(10000));
