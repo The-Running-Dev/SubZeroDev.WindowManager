@@ -557,6 +557,7 @@ Pass 'Taskbar entry point selects the native GUI window and records badges befor
     [IO.Directory]::CreateDirectory($scratch) | Out-Null
     $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'replacement-run'; Fixtures = (New-Object Collections.ArrayList) }
     $script:JumpLaunch = $false
+    $script:JumpLayout = 0
     function Start-Process {
         param($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle)
         Assert-True ($WindowStyle -ne 'Hidden') 'native jump-list window must be visible'
@@ -572,18 +573,29 @@ Pass 'Taskbar entry point selects the native GUI window and records badges befor
     function Wait-Until { param($TimeoutMs, $PollMs, $Condition) & $Condition }
     function Read-SharedLines { param($Path) 'native-jump-list commit=0x0 window-identity=0x00000000 pid=7' }
     function Get-HostWindows { [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel' } }
+    function Get-UiaItems { param($Handle)
+        [pscustomobject]@{Name='WM-ACC-JUMPLIST'; Type='ToolTip'; AutomationId=''; Enabled=$true; Left=1;Top=1;Right=20;Bottom=20;Layout=$script:JumpLayout}
+        [pscustomobject]@{Name='WM-ACC-JUMPLIST'; Type='Button'; AutomationId='window'; Enabled=$true; Left=1;Top=1;Right=20;Bottom=20;Layout=$script:JumpLayout}
+    }
     function Find-UiaItem { param($Handle, $NameLike)
         $script:JumpName = $NameLike
         [pscustomobject]@{ Name = $NameLike }
     }
-    function Get-Center { param($Item) [pscustomobject]@{ X = 100; Y = 200 } }
+    function Get-Center { param($Item)
+        if ($Item.Name -like '*WM-ACC-JUMPLIST*') {
+            Assert-Equal $Item.Type 'Button' 'jump-list lookup excludes same-name tooltips'
+            Assert-Equal $Item.AutomationId 'window' 'jump-list targets the real running-window button'
+            Assert-Equal $Item.Layout $script:JumpLayout 'each right click refreshes the button after popup dismissal'
+        }
+        [pscustomobject]@{ X = 100; Y = 200 }
+    }
     function Click-At { param($X, $Y, [switch]$Right)
         if (-not $Right -and $script:JumpLaunch) {
             $targetReceipt = if ($script:JumpName -eq 'WM-ACC custom destination') { $script:JumpReceipt + '.category' } else { $script:JumpReceipt }
             [IO.File]::WriteAllText($targetReceipt, 'native jump-list entry launched')
         }
     }
-    function Close-OpenPopups { }
+    function Close-OpenPopups { $script:JumpLayout++ }
     function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{ Handle = 9 } }
     function Save-Screen { 'jump.png' }
     function Save-UiaDump { 'jump.json' }

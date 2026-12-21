@@ -82,8 +82,8 @@ static int JumpListFixture(PCWSTR logPath, PCWSTR receipt, PCWSTR appId)
             ComPtr<IPropertyStore> windowProperties;
             hr = window ? SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&windowProperties)) : HRESULT_FROM_WIN32(GetLastError());
             if (SUCCEEDED(hr)) { hr = SetStringProperty(windowProperties.Get(), PKEY_AppUserModel_ID, appId); }
-            char text[120]{};
-            sprintf_s(text, "native-jump-list commit=0x0 window-identity=0x%08lX pid=%lu\r\n", static_cast<ULONG>(hr), GetCurrentProcessId());
+            char text[512]{};
+            sprintf_s(text, "native-jump-list commit=0x0 window-identity=0x%08lX pid=%lu hwnd=%p appId=%ls\r\n", static_cast<ULONG>(hr), GetCurrentProcessId(), window, appId);
             DWORD written = 0;
             if (!WriteFile(file, text, static_cast<DWORD>(strlen(text)), &written, nullptr)) { hr = HRESULT_FROM_WIN32(GetLastError()); }
             if (SUCCEEDED(hr))

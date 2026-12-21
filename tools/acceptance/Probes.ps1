@@ -726,6 +726,17 @@ function Invoke-ProbeSampleShots {
 
 # ------------------------------------------------------------------------------ evidence-only and not-scripted rows
 
+function Find-NativeJumpListButton {
+    foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
+        $item = Get-UiaItems -Handle $panel.Handle | Where-Object {
+            $_.Name -eq 'WM-ACC-JUMPLIST' -and $_.Type -eq 'Button' -and $_.AutomationId -eq 'window' -and
+            $_.Enabled -and $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top
+        } | Select-Object -First 1
+        if ($item) { return $item }
+    }
+    return $null
+}
+
 function Invoke-ProbeJumpListEvidence {
     $gate = 'S29.4'
     if ($script:Acc.Stage -ne 'replacement-run') {
@@ -746,18 +757,13 @@ function Invoke-ProbeJumpListEvidence {
         }
         $committed = @((Read-SharedLines $log) | Where-Object { $_ -match 'native-jump-list commit=0x0 window-identity=0x00000000' }).Count -gt 0
         if (-not $window -or -not $committed) { throw ('Windows did not commit the native jump list and window AppID: ' + ((Read-SharedLines $log) -join '; ')) }
-        $button = Wait-Until -TimeoutMs 10000 -Condition {
-            foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
-                $item = Find-UiaItem -Handle $panel.Handle -NameLike '*WM-ACC-JUMPLIST*'
-                if ($item) { return $item }
-            }
-        }
-        if (-not $button) { throw 'The real jump-list fixture did not appear on the replacement taskbar.' }
         foreach ($target in @(
             @{ Name = 'WM-ACC jump-list launch'; Receipt = $receipt; Kind = 'task' },
             @{ Name = 'WM-ACC custom destination'; Receipt = ($receipt + '.category'); Kind = 'custom-category' }
         )) {
             Close-OpenPopups
+            $button = Wait-Until -TimeoutMs 10000 -Condition { Find-NativeJumpListButton }
+            if (-not $button) { throw 'The real jump-list fixture did not appear on the replacement taskbar.' }
             $point = Get-Center $button
             Click-At -X $point.X -Y $point.Y -Right
             $popup = Wait-PopupOpen -TimeoutMs 5000

@@ -12,6 +12,16 @@ var acceptance = args.Contains("--acceptance-hold");
 var accessOnly = args.Contains("--access-only");
 var producerOnly = args.Contains("--producer-only");
 var running = Path.Combine(AppContext.BaseDirectory, "acceptance-running.txt");
+if (args.Contains("--acceptance-cleanup"))
+{
+    // Killing the held producer for the activation check skips its finally.
+    // Remove only this fixture's tagged notification, including its OS banner.
+    var appId = Windows.ApplicationModel.Package.Current.Id.FamilyName + "!Probe";
+    ToastNotificationManager.History.Remove("probe", appId);
+    File.Delete(running);
+    File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "acceptance-cleanup.txt"), $"{DateTime.UtcNow:o} removed own probe tag\n");
+    return;
+}
 if (!acceptance && !accessOnly && !producerOnly && File.Exists(running))
 {
     File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "acceptance-activation.txt"), $"{DateTime.UtcNow:o}\n");

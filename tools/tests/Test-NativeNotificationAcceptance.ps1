@@ -11,7 +11,16 @@
     $script:Acc=[pscustomobject]@{Install=$scratch;Results=$results;Fixtures=(New-Object Collections.ArrayList)}
     function Save-AcceptanceNotificationPlatform { param($Name) }
     function Start-Process {
-        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru)
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+        if ($ArgumentList -eq '--acceptance-cleanup') {
+            Assert-True $script:NativeStopped 'cleanup follows the activation attempt and producer stop'
+            Assert-True (Test-Path (Join-Path $results 'notification-producer.txt')) 'producer evidence is preserved before cleanup'
+            $script:NativeCleaned=$true
+            if ($script:NativeCase -ne 'cleanup-no-receipt') { [IO.File]::WriteAllText((Join-Path $probe 'acceptance-cleanup.txt'),'removed own tag') }
+            $cleaner=[pscustomobject]@{ExitCode=$(if ($script:NativeCase -eq 'cleanup-failed') {1} else {0})}
+            $cleaner | Add-Member ScriptMethod WaitForExit { param($Milliseconds) return $true }
+            return $cleaner
+        }
         Assert-True (-not (Test-Path (Join-Path $probe 'probe-output.txt'))) 'old producer output cannot satisfy readiness'
         [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), "ownShown: True`nacceptanceMarker: $marker")
         $script:NativeProducer=[pscustomobject]@{Id=77;HasExited=$false}
@@ -62,16 +71,17 @@
     }
     function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:NativeVerdicts[$Check]=$Verdict }
     try {
-        foreach ($case in 'toast-first','recreated','moving','no-receipt','unfocused','missing') {
+        foreach ($case in 'toast-first','recreated','moving','no-receipt','unfocused','missing','cleanup-failed','cleanup-no-receipt') {
             $script:NativeCase=$case; $script:MarkerReads=0; $script:NativeVerdicts=@{}; $script:DumpHandle=0; $script:ActivationHandle=0; $script:ButtonReads=0; $script:NativeClicked=$false
-            $script:NativeStopped=$false
+            $script:NativeStopped=$false; $script:NativeCleaned=$false
             [IO.File]::WriteAllText((Join-Path $probe 'probe-output.txt'), 'stale producer output')
             $failure=$null
             try { Invoke-ProbeNativeNotifications } catch { $failure=$_.Exception.Message }
             Assert-True $script:NativeStopped 'the independent producer is stopped even when activation fails'
+            Assert-True $script:NativeCleaned 'own native banner cleanup runs even on a failed history or activation check'
             $expected=if ($case -eq 'missing') {'Fail'} else {'Pass'}
             Assert-Equal $script:NativeVerdicts['explorer-free-native-history'] $expected "native notification $case history verdict"
-            Assert-Equal ([bool]$failure) ($case -in @('missing','unfocused')) "native notification $case error"
+            Assert-Equal ([bool]$failure) ($case -in @('missing','unfocused','cleanup-failed','cleanup-no-receipt')) "native notification $case error"
             if ($case -notin @('missing','unfocused')) {
                 $handle=if ($case -eq 'recreated') {203} else {202}
                 Assert-Equal $script:DumpHandle $handle 'evidence comes from the current centre'

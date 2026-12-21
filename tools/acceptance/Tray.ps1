@@ -280,9 +280,17 @@ finally { $timer.Dispose(); $icon.Dispose(); $menu.Dispose() }
             throw 'The real Shell_NotifyIcon icon did not reach the replacement panel.'
         }
         Add-Observation 'S19.1' 'native-tray-add' Pass 'An independent NotifyIcon app appeared with its actual tooltip.' @($events,(Save-Screen 'native-tray-added'))
+        # Evidence capture and another window closing can reflow the panel.
+        # Resolve again immediately before the first physical click too.
+        $item = Wait-Until -Condition { Find-NativeTrayIcon $name }
+        if (-not $item) { throw 'The native tray icon disappeared before its left click.' }
         $point = Get-Center $item
         Click-At $point.X $point.Y
-        if (-not (Wait-Until -Condition { (Test-Path -LiteralPath $events) -and ([IO.File]::ReadAllText($events).Contains('click-Left')) })) { throw 'The native tray app did not receive the real left-click callback.' }
+        if (-not (Wait-Until -Condition { (Test-Path -LiteralPath $events) -and ([IO.File]::ReadAllText($events).Contains('click-Left')) })) {
+            Save-Screen 'native-tray-left-click-failed' | Out-Null
+            foreach ($panel in @(Get-HostWindows | Where-Object Title -like 'SubZeroDev.WindowManager panel*')) { Save-UiaDump $panel.Handle 'native-tray-left-click-failed' | Out-Null }
+            throw 'The native tray app did not receive the real left-click callback.'
+        }
         Add-Observation 'S19.2' 'native-tray-left-click' Pass 'A physical pointer click on the panel reached the independent app callback.' @($events)
         # A callback may add a task button and reflow the panel. Do not reuse
         # the previous click's coordinates for another icon after that layout.

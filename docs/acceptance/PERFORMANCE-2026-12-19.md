@@ -1,5 +1,11 @@
 # Heartbeat, DWM and 300-window performance investigation
 
+## r44 CI measurements — 21 December
+
+All seven checks passed on instructions head `d1f9b874286a6383a08482c3754204515a36346f` in [CI 50732054355](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50732054355) and [release 50732054576](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50732054576). The downloaded budget artifact records three samples per metric on four-processor runner `runnervm8z2it`. Median/max startup was **1,470/1,485 ms**, normal-host private memory **42.67/42.79 MB**, and normal idle **6.56%/6.64%** of one core. The idle median exceeds the 6.5% nominal budget but passes the existing 10% tolerance (7.15%); neither budget nor tolerance changed. Replacement startup was **2,588/2,615 ms**. With 300 tracked windows, private memory was **45.80/47.43 MB** and idle **3.75%/4.66%**. Both retry-eligible checks passed on attempt 1.
+
+The separate strip experiment drew all 300 buttons in every sample. Median/max draw time was **884.23/965.26 ms**, private memory **81.91/84.63 MB**, idle with diagnostic snapshots paused **1.72%/2.11%**, and idle with snapshots active **38.99%/41.46%**. Those strip metrics have no acceptance threshold. These hosted-runner observations are not a controlled comparison with older runs and do not qualify the physical reference or ten-sample strip budget. Native qualification remains separate in the [VM ledger](NATIVE-VM-2026-12-20.md).
+
 ## r43 CI measurements — 21 December
 
 All seven checks passed on instruction head `817c854` in [CI 50721235958](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50721235958) and [release 50721235960](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50721235960). The downloaded budget artifact has three samples per metric on four-processor runner `runnervm8z2it`. Median/max startup was **1,413/1,447 ms**, normal-host private memory **42.76/43.25 MB**, and normal idle **6.07%/6.38%** of one core. Replacement startup was **2,528/2,579 ms**. With 300 tracked windows, private memory was **45.79/46.07 MB** and idle **3.33%/3.96%**. Both retry-eligible checks passed on attempt 1; budgets and retry limits were unchanged.

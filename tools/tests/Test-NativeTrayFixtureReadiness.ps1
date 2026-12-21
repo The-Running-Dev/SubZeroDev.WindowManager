@@ -30,7 +30,7 @@ function Find-NativeTrayIcon {
     if (-not (Test-Path -LiteralPath (Join-Path $script:fixtureFolder 'events.txt'))) { throw 'Icon queried before fixture readiness.' }
     return [pscustomobject]@{Name=$Name; X=$(if ($script:iconLookups -gt 1) { 100 } else { 20 })}
 }
-function Save-Screen { param($Name) return 'screen.png' }
+function Save-Screen { param($Name) $script:screenSaved=$true; return 'screen.png' }
 function Add-Observation { if ($script:mode -ne 'reflow') { throw 'stop-after-native-add' } }
 function Get-Center { param($Item) [pscustomobject]@{X=$Item.X;Y=5} }
 function Click-At {
@@ -39,19 +39,22 @@ function Click-At {
         if ($X -ne 100) { throw 'Reused coordinates hit the neighbouring icon after panel reflow.' }
         $script:rightClicked=$true
     } elseif ($X -eq 150) { throw 'reflow-complete' }
-    else { [IO.File]::AppendAllText((Join-Path $script:fixtureFolder 'events.txt'),"click-Left`r`n") }
+    else {
+        if ($script:screenSaved -and $X -ne 100) { throw 'Left click reused a pre-screenshot rectangle after panel reflow.' }
+        [IO.File]::AppendAllText((Join-Path $script:fixtureFolder 'events.txt'),"click-Left`r`n")
+    }
 }
 function Find-NativeTrayMenuEntry { param($ProcessId) [pscustomobject]@{X=150} }
 try {
     foreach ($script:mode in @('delayed','timeout','exited','reflow')) {
         $script:Acc=@{Results=$root;Fixtures=(New-Object Collections.ArrayList)}
         $script:waits=New-Object Collections.ArrayList
-        $script:iconLookups=0; $script:rightClicked=$false
+        $script:iconLookups=0; $script:rightClicked=$false; $script:screenSaved=$false
         $failure=''
         try { Invoke-ProbeNativeTray } catch { $failure=$_.Exception.Message }
         switch ($script:mode) {
             'reflow' {
-                if ($failure -ne 'reflow-complete' -or -not $script:rightClicked -or $script:iconLookups -ne 2) {
+                if ($failure -ne 'reflow-complete' -or -not $script:rightClicked -or $script:iconLookups -lt 3) {
                     throw "Each physical click must resolve the current icon position: $failure"
                 }
             }

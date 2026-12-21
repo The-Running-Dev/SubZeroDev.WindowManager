@@ -195,5 +195,15 @@ function Invoke-ProbeNativeNotifications {
         if (Test-Path -LiteralPath $logPath) {
             Copy-Item -LiteralPath $logPath -Destination (Join-Path $script:Acc.Results 'notification-producer.txt') -Force
         }
+        # The producer was deliberately terminated before AUMID activation;
+        # its own finally cannot remove the still-visible native Windows toast.
+        # Do this after preserving history/activation evidence, never by turning
+        # off notifications or dismissing another application's notifications.
+        $cleanupReceipt = Join-Path $probe 'acceptance-cleanup.txt'
+        Remove-Item -LiteralPath $cleanupReceipt -Force -ErrorAction SilentlyContinue
+        $cleanup = Start-Process -FilePath $exe -WorkingDirectory $probe -ArgumentList '--acceptance-cleanup' -PassThru -WindowStyle Hidden
+        if (-not $cleanup.WaitForExit(15000) -or $cleanup.ExitCode -ne 0) { throw 'The native notification fixture did not remove its own notification after the activation check.' }
+        if (-not (Test-Path -LiteralPath $cleanupReceipt)) { throw 'The native notification fixture did not write its cleanup receipt.' }
+        Copy-Item -LiteralPath $cleanupReceipt -Destination (Join-Path $script:Acc.Results 'notification-cleanup.txt') -Force
     }
 }
