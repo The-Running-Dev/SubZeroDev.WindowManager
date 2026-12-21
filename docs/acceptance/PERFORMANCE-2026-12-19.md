@@ -1,5 +1,11 @@
 # Heartbeat, DWM and 300-window performance investigation
 
+## r43 CI measurements — 21 December
+
+All seven checks passed on instruction head `817c854` in [CI 50721235958](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50721235958) and [release 50721235960](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50721235960). The downloaded budget artifact has three samples per metric on four-processor runner `runnervm8z2it`. Median/max startup was **1,413/1,447 ms**, normal-host private memory **42.76/43.25 MB**, and normal idle **6.07%/6.38%** of one core. Replacement startup was **2,528/2,579 ms**. With 300 tracked windows, private memory was **45.79/46.07 MB** and idle **3.33%/3.96%**. Both retry-eligible checks passed on attempt 1; budgets and retry limits were unchanged.
+
+The separate strip experiment drew all 300 buttons in every sample. Median/max draw time was **793.48/842.90 ms**, private memory **86.40/88.14 MB**, idle with diagnostic snapshots paused **1.77%/2.14%**, and idle with snapshots active **25.49%/26.26%**. These strip metrics have no acceptance threshold. Hosted-runner results are not a controlled comparison with older runs or qualification of the physical reference. Native results remain separate in the [VM ledger](NATIVE-VM-2026-12-20.md).
+
 ## r42 CI measurements — 21 December
 
 [CI 50711754295](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50711754295) passed on `100750ef732c466a1e4033a6a7f5df5a6139264d`. Its downloaded budget artifact records three samples per metric on four-processor runner `runnervm8z2it`. Median/max startup was **1,053/1,072 ms**, normal-host private memory **43.18/47.35 MB**, and normal idle **4.82%/5.03%** of one core. Replacement startup was **1,904/1,996 ms**. With 300 tracked windows, private memory was **47.41/47.79 MB** and idle **3.36%/3.38%**. Both retry-eligible checks passed on attempt 1; existing budgets and retry limits were unchanged.

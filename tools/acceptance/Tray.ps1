@@ -15,7 +15,12 @@ function Invoke-ProbeVmCapabilities {
 function Find-NativeTrayIcon {
     param([string]$Name)
     foreach ($window in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
-        $item = Find-UiaItem -Handle $window.Handle -NameLike $Name
+        # A visible tooltip and its text share the icon's accessible name and
+        # may precede the real button in the UIA tree. Click only the icon.
+        $item = Get-UiaItems -Handle $window.Handle | Where-Object {
+            $_.Name -eq $Name -and $_.Type -eq 'Button' -and $_.AutomationId -eq 'icon' -and
+            $_.Enabled -and $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top
+        } | Select-Object -First 1
         if ($item) { return $item }
     }
     return $null

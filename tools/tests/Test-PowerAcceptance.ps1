@@ -65,10 +65,19 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
         $global:wmPowerTest.Events.Add('start')
         if (-not $global:wmPowerTest.NoWorker) { [IO.File]::WriteAllText((Join-Path $output 'power-worker-ready'),'ready') }
     }
-    function Unregister-ScheduledTask { param($TaskName,[switch]$Confirm) $global:wmPowerTest.Events.Add('unregister') }
+    function Unregister-ScheduledTask {
+        param($TaskName,[switch]$Confirm)
+        if ($TaskName -eq 'mock' -and -not (Test-Path -LiteralPath (Join-Path $output 'transition-go'))) { $global:wmPowerTest.EarlyUnregister=$true }
+        $global:wmPowerTest.Events.Add('unregister')
+    }
+    function Start-Sleep {
+        param($Milliseconds)
+        # Release only after the actual generated worker has entered its wait.
+        [IO.File]::WriteAllText((Join-Path $output 'transition-go'),'go')
+    }
     try {
         foreach ($case in 'signout','restart','shutdown','delayed-menu','delayed-confirmation','missing-confirmation','missing-worker','lock','never-locks','final') {
-            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;FocusLost=$false;NoWorker=($case -eq 'missing-worker');NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks');DelayMenu=($case -eq 'delayed-menu');DelayConfirm=($case -eq 'delayed-confirmation');MenuReads=0;ConfirmReads=0}
+            $global:wmPowerTest=[pscustomobject]@{Events=(New-Object 'Collections.Generic.List[string]');Task=$null;FocusLost=$false;NoWorker=($case -eq 'missing-worker');NoConfirmation=($case -eq 'missing-confirmation');Final=$false;FlagReads=0;NeverLocks=($case -eq 'never-locks');DelayMenu=($case -eq 'delayed-menu');DelayConfirm=($case -eq 'delayed-confirmation');MenuReads=0;ConfirmReads=0;EarlyUnregister=$false}
             $id=if($case -in 'missing-confirmation','missing-worker','delayed-menu','delayed-confirmation') {'power-signout'} elseif($case -eq 'never-locks') {'power-lock'} else {'power-' + $case}
             $output=Join-Path $powerScratch $case
             [IO.Directory]::CreateDirectory($output) | Out-Null
@@ -104,11 +113,11 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
             if ($intent.Action -cne $expected -or $intent.Identity.sid -ne 'SID' -or $global:wmPowerTest.Final) {throw 'Wrong identity/action or premature aggregate failure.'}
             if (($global:wmPowerTest.Events -join ',') -notlike 'registration:off,guardian,register,start,click,click,observation:*:Pass') {throw 'Start the ready worker before opening the real confirmation and defer its final click.'}
             if ($global:wmPowerTest.Task.Execute -ne 'powershell.exe' -or $global:wmPowerTest.Task.Argument -notlike '*-WindowStyle Hidden*' -or $global:wmPowerTest.Task.Argument -notlike '*-File*invoke-power.ps1*') {throw 'Independent worker must be staged without stealing confirmation focus.'}
-            # Run the exact generated worker after the host handshake, with APIs
-            # still mocked. Its receipt must be written before the final click.
-            [IO.File]::WriteAllText((Join-Path $output 'transition-go'),'go')
+            # Run the exact generated worker before host release, with APIs still
+            # mocked. Start-Sleep releases it; task removal must follow release.
             $label=switch($expected) {'SignOut' {'Sign out'} 'Restart' {'Restart'} 'Shutdown' {'Shut down'}}
             & (Join-Path $output 'invoke-power.ps1') -Install $install -OutputPath $output -TaskName 'mock'
+            if ($global:wmPowerTest.EarlyUnregister) {throw 'The power worker removed its task while the host was still polling scheduled tasks.'}
             $receipt=Get-Content (Join-Path $output 'transition-click.json') -Raw | ConvertFrom-Json
             if ($receipt.Action -cne $expected -or ($global:wmPowerTest.Events | Select-Object -Last 2) -join ',' -ne 'unregister,click') {throw 'Worker did not unregister and invoke the prepared control.'}
         }

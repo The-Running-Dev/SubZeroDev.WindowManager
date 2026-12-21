@@ -2,7 +2,7 @@
 
 No Codex, Git, SDK or GitHub login is needed in the guest. Use this checklist at
 the VM console and bring the evidence ZIP back to the development machine.
-Commands below assume installation at `C:\WindowManager-r41`. Use a normal test user.
+Commands below assume installation at `C:\WindowManager-r43`. Use a normal test user.
 The host workflow runs the VM checks automatically; start with [VM-START-HERE](VM-START-HERE.md). This checklist is an optional console fallback. See also [the scripted run](VM-SCRIPTED.md)
 (`Invoke-AcceptanceAuto.ps1`). What it cannot settle is listed there.
 
@@ -14,20 +14,20 @@ that can be restored from outside the guest. Open 64-bit Windows PowerShell:
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $setup = Join-Path $env:TEMP 'Start-AcceptanceVM.ps1'
-Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/793f18d9cb499c1a68a2ec5385f9786eae1920a4/tools/Start-AcceptanceVM.ps1' -OutFile $setup
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -InstallDirectory 'C:\WindowManager-r41'
+Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/The-Running-Dev/SubZeroDev.WindowManager/5850519f564d6986ffb5ecd4bce5cdcadff37590/tools/Start-AcceptanceVM.ps1' -OutFile $setup
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -InstallDirectory 'C:\WindowManager-r43'
 ```
 
 This downloads and verifies the candidate, starts it alongside Explorer, and
 opens instructions. The script is saved locally so an error stays visible. It
 does not change the machine's execution policy, stop Explorer or sign out.
 Earlier scripts (`vm-acceptance-2026-11-05` and the `r2` revision) are superseded;
-use the exact installer commit in the URL above, which pins the verified r41 bundle.
+use the exact installer commit in the URL above, which pins the verified r43 bundle.
 
 Open the installed checklist and capture baseline information:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1
 ```
 
 The same runner accepts `-Action Status`, `Start`, `EnableShell`, `RestoreShell`,
@@ -45,12 +45,12 @@ this first pass does not qualify the replacement tray, desktop or Alt+Tab.
 Record the observation, including the exact symptom when something fails:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1 -Action Record -Test Coexistence -Result Pass -Notes 'Panels, launcher, settings and app activation worked.'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1 -Action Record -Test Coexistence -Result Pass -Notes 'Panels, launcher, settings and app activation worked.'
 ```
 
 Use `-Result Fail`, `Blocked` or `NotRun` when appropriate. Record only what you
 actually observed. Put screenshots and additional `.txt`/`.md` notes in
-`C:\WindowManager-r41\acceptance-results`.
+`C:\WindowManager-r43\acceptance-results`.
 
 ## Replacement sign-in
 
@@ -63,7 +63,7 @@ observations below do not qualify taskbar progress or overlays.
 After taking a fresh snapshot, explicitly enable this guest user's shell:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1 -Action EnableShell -SnapshotTaken -Force
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1 -Action EnableShell -SnapshotTaken -Force
 ```
 
 Sign out and back in manually. Check that the shell starts once and provides
@@ -85,13 +85,13 @@ a pass. The runner never stops Explorer, signs out, or reboots automatically.
 For example, record missed clicks without reclassifying them as success:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1 -Action Record -Test WinX -Result Fail -Notes '4 missed mouse clicks in 20 attempts; Enter worked.'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1 -Action Record -Test WinX -Result Fail -Notes '4 missed mouse clicks in 20 attempts; Enter worked.'
 ```
 
 ## Restore Explorer and collect results
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1 -Action RestoreShell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1 -Action RestoreShell
 ```
 
 Sign out and back in. Confirm Explorer's taskbar and desktop return; record
@@ -105,10 +105,10 @@ native acceptance ledger for the result on each candidate.
 Collect the observations, build provenance, status captures and application logs:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r41\Test-AcceptanceVM.ps1 -Action Collect
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\WindowManager-r43\Test-AcceptanceVM.ps1 -Action Collect
 ```
 
-Copy the printed `C:\WindowManager-r41\acceptance-results\WindowManager-evidence-*.zip`
+Copy the printed `C:\WindowManager-r43\acceptance-results\WindowManager-evidence-*.zip`
 back to the host and review its contents before sharing. The collector excludes
 settings and notification history, reports missing/unreadable logs, and never
 marks acceptance passed. If setup itself fails, its error is saved at
@@ -129,3 +129,25 @@ the intended GPU, audio/network devices, battery/AC, and sleep/resume and daily 
 on the intended machine. Personal-account consent and Enterprise policy also need
 verification in the intended environment. A running application or evidence ZIP
 alone does not qualify acceptance.
+
+## Finish on the intended machine
+
+After the complete VM run and its separate appearance review pass, record the
+following against the same candidate. A missing device is an exclusion, not a
+passing observation. Keep the device model, Windows build, driver version and
+exact observed result with the evidence.
+
+| Check | Evidence still needed |
+| --- | --- |
+| S27.4 radios | Toggle the real Wi-Fi/Bluetooth radios from the unpackaged host; confirm the device state and Windows agree. |
+| S27.4 brightness | Observe actual brightness changes on each DDC/CI monitor and the built-in panel, if present. |
+| S12.1/S12.2 displays | Plug/unplug a physical second monitor; change a real display between 100% and 150% scaling; verify panel placement and thickness after each change. |
+| S12.3 fullscreen | Enter and leave exclusive fullscreen on the intended GPU/driver; verify the panels yield and return. |
+| S22 indicators | Exercise real audio and network devices and battery/AC transitions where available; compare the displayed state with Windows. |
+| S21.6/S23.1 recovery and use | Sleep from the Power menu and resume on supported hardware; record a week of normal use and any recovery failures. |
+| C7 reference performance | Collect ten controlled reference-machine samples before setting a strip budget; use the existing procedure in [budgets](../budgets.md). |
+
+Personal-account notification trust/consent and the intended Enterprise Windows
+build and policies also need qualification in that environment. Disposable-VM
+test consent does not establish those results. Keep [issue #28](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/issues/28)
+open for the remaining intended-machine checks and existing owner decisions.

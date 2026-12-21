@@ -83,7 +83,6 @@ function Invoke-ProbePower($Context) {
 param([string]$Install,[string]$OutputPath,[string]$TaskName)
 $ErrorActionPreference='Stop'
 try {
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
     . (Join-Path $Install 'acceptance/Common.ps1')
     $null=Assert-DisposableVm -Acknowledged
     [IO.File]::WriteAllText((Join-Path $OutputPath 'power-worker-ready'),'ready')
@@ -100,6 +99,10 @@ try {
     $question=Find-UiaItem -Handle $Popup -NameLike ($Label + ' now?*')
     if (-not $button -or -not $question) {throw 'Power confirmation changed before release.'}
     $point=Get-Center $button
+    # The host has finished polling its step task before releasing transition-go.
+    # Avoid removing a task during ScheduledTasks provider enumeration, while
+    # still removing this one-shot worker before the session/power transition.
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
     [IO.File]::WriteAllText((Join-Path $OutputPath 'transition-click.json'), (@{Action=$Action;TriggeredUtc=[datetimeoffset]::UtcNow.ToString('o');pid=$PID;popup=$Popup;label=$Label;x=$point.X;y=$point.Y}|ConvertTo-Json))
     Click-At -X $point.X -Y $point.Y
 } catch { $_.Exception.ToString() | Set-Content -LiteralPath (Join-Path $OutputPath 'transition-error.txt'); exit 1 }
