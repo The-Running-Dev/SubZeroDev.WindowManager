@@ -21,12 +21,21 @@ public sealed class ShiftEscapeTests
     }
 
     [Fact]
+    public async Task A_fresh_key_edge_survives_a_full_refresh_interval_and_delivery_latency()
+    {
+        var ticks = 0;
+        Assert.True(await ShiftEscape.ReadAsync(() => ticks >= 28, () => true,
+            () => { ticks++; return Task.CompletedTask; }));
+        Assert.Equal(28, ticks);
+    }
+
+    [Fact]
     public async Task An_active_desktop_without_shift_has_a_bounded_key_window()
     {
         var ticks = 0;
         Assert.False(await ShiftEscape.ReadAsync(() => false, () => true,
             () => { ticks++; return Task.CompletedTask; }));
-        Assert.Equal(21, ticks);
+        Assert.Equal(31, ticks);
     }
 
     [Fact]
@@ -44,7 +53,7 @@ public sealed class ShiftEscapeTests
         var ticks = 0;
         Assert.False(await ShiftEscape.ReadAsync(() => true, () => false,
             () => { ticks++; return Task.CompletedTask; }));
-        Assert.Equal(71, ticks);
+        Assert.Equal(81, ticks);
     }
 
     [Fact]
@@ -53,6 +62,6 @@ public sealed class ShiftEscapeTests
         var ticks = 0;
         Assert.False(await ShiftEscape.ReadAsync(() => false, () => ticks >= 10,
             () => { ticks++; return Task.CompletedTask; }));
-        Assert.Equal(31, ticks);
+        Assert.Equal(41, ticks);
     }
 }

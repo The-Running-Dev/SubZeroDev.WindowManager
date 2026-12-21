@@ -12,7 +12,8 @@ public static class ShiftEscape
         // wait and allow a fresh keyboard edge after Windows resets its state,
         // including when the desktop became active before the first key read.
         for (var i = 0; i < 50 && !inputDesktopActive(); i++) { await poll(); }
-        for (var i = 0; i < 21; i++)
+        // Allow one full keyboard refresh interval plus delivery latency.
+        for (var i = 0; i < 31; i++)
         {
             if (inputDesktopActive() && held()) { return true; }
             await poll();
