@@ -1,5 +1,11 @@
 # Heartbeat, DWM and 300-window performance investigation
 
+## r42 CI measurements — 21 December
+
+[CI 50711754295](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/actions/runs/50711754295) passed on `100750ef732c466a1e4033a6a7f5df5a6139264d`. Its downloaded budget artifact records three samples per metric on four-processor runner `runnervm8z2it`. Median/max startup was **1,053/1,072 ms**, normal-host private memory **43.18/47.35 MB**, and normal idle **4.82%/5.03%** of one core. Replacement startup was **1,904/1,996 ms**. With 300 tracked windows, private memory was **47.41/47.79 MB** and idle **3.36%/3.38%**. Both retry-eligible checks passed on attempt 1; existing budgets and retry limits were unchanged.
+
+The separate strip experiment drew all 300 buttons in every sample. Median/max draw time was **663.87/741.68 ms**, private memory **87.30/91.74 MB**, idle with diagnostic snapshots paused **1.41%/1.67%**, and idle with snapshots active **21.86%/25.56%**. Those strip metrics have no acceptance threshold. These hosted-runner observations are not a controlled comparison with older runs, do not replace the earlier ten-sample CI evidence, and do not qualify the physical reference. Native qualification remains recorded separately in the [VM ledger](NATIVE-VM-2026-12-20.md).
+
 ## r41 full retry — 21 December
 
 The latest cumulative host log from failed [retry 50701842087](https://github.com/The-Running-Dev/SubZeroDev.Automation.Acceptance/actions/runs/50701842087) contains zero `HeartbeatSchedulerDelayed` and zero `ThumbnailUnavailable` entries. Three unchanged-worker, unprofiled ten-second notification-idle samples measured **0.000%, 0.156%, 0.936%** of one core, each below the unchanged 2% limit. One unknown `0xC18C` taskbar message was ignored; two trace-file-already-exists entries followed intentional host restarts. These observations do not qualify universal taskbar decoding, physical GPU cloaking or the fresh sign-in/power stages that did not pass. Complete archive SHA-256: `e78ef55fd5158b7380e279b5a41cbf2923afd273a86281e7879e00ae1a41e4c7`.

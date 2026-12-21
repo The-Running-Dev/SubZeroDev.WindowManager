@@ -121,7 +121,8 @@ function Write-AcceptanceSummary { param($Results,$OutputPath,$Step,[switch]$Req
         @'
 function Test-ExplorerShell { return (-not $global:wmPowerTest.Started) }
 function Get-HostProcessIds { if ($global:wmPowerTest.Started) { return 42 } }
-function Get-HostLogLines { [pscustomobject]@{Message='InitialViewsReady pid=42 count=14 utcMs=1.'} }
+function Get-HostLogLines { [pscustomobject]@{Message=('InitialViewsReady pid=42 count=14 utcMs={0}.' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())} }
+function Get-Process { param($Id) [pscustomobject]@{Id=$Id;StartTime=[DateTime]::Now.AddSeconds(-1)} }
 function Wait-Until { param($TimeoutMs,$Condition,$PollMs) & $Condition }
 function Start-Process {
     param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)

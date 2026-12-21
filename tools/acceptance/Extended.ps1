@@ -52,10 +52,19 @@ function Restart-AcceptanceShell {
 function Wait-AcceptanceInitialViews {
     param([int] $TimeoutMs = 120000)
     Wait-Until -TimeoutMs $TimeoutMs -PollMs 300 -Condition {
-        $ids = @(Get-HostProcessIds)
+        # Logs survive both host restarts and guest reboots. Windows can reuse
+        # the PID, so an earlier host's readiness must not qualify this process.
+        $starts = @{}
+        foreach ($hostId in @(Get-HostProcessIds)) {
+            try {
+                $process = Get-Process -Id $hostId -ErrorAction Stop
+                if ($process) { $starts[[uint32]$hostId] = ([DateTimeOffset]$process.StartTime).ToUnixTimeMilliseconds() }
+            } catch { } # A disappearing/inaccessible host cannot be ready.
+        }
         Get-HostLogLines | Where-Object {
             $_.Message -match 'InitialViewsReady pid=(\d+) count=(\d+) utcMs=(\d+)\.' -and
-            $ids -contains [uint32]$Matches[1]
+            $starts.ContainsKey([uint32]$Matches[1]) -and
+            [long]$Matches[3] -ge $starts[[uint32]$Matches[1]]
         } | Select-Object -Last 1
     }
 }

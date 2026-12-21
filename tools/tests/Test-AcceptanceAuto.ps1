@@ -1136,6 +1136,7 @@ Pass 'Shell-role entry point requires matching native identities, a supported tr
     }
 }
 Pass 'Folder entry point requires actual Explorer identity and unchanged shell ownership, with cleanup after success or failure.'
+. (Join-Path $PSScriptRoot 'Test-InitialViewsReadiness.ps1')
 . (Join-Path $PSScriptRoot 'Test-FreshSignIn.ps1')
 . (Join-Path $PSScriptRoot 'Test-NativeNotificationAcceptance.ps1')
 # A fresh runspace prevents earlier probes' imports from hiding a relocated
