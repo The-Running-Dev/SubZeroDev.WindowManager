@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using SubZeroDev.WindowManager.Host.Platform;
 using SubZeroDev.WindowManager.Plugins.RunningWindows;
 using SubZeroDev.WindowManager.Sdk;
@@ -219,6 +220,41 @@ public sealed class TaskbarDepthTests
     // --- Badges (S29.3) -------------------------------------------------------------------------------------------
 
     [Fact]
+    public void S29_3_native_probe_sequence_leaves_indeterminate_before_percentage_observations()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "tools", "TaskbarProbe", "probe.cpp")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.NotNull(root);
+        var source = File.ReadAllText(Path.Combine(root.FullName, "tools", "TaskbarProbe", "probe.cpp"));
+        var sequence = source[..source.IndexOf("case 4:", StringComparison.Ordinal)];
+        var calls = Regex.Matches(sequence, @"taskbar->SetProgress(State|Value)\(app,\s*(TBPF_\w+|\d+)(?:,\s*(\d+))?\)");
+        var decoder = new TaskbandDecoder(exists: _ => true);
+        var badges = new List<string>();
+        foreach (Match call in calls)
+        {
+            var state = call.Groups[1].Value == "State";
+            var argument = state ? call.Groups[2].Value switch
+            {
+                "TBPF_NOPROGRESS" => 0,
+                "TBPF_INDETERMINATE" => 1,
+                "TBPF_NORMAL" => 2,
+                _ => throw new InvalidOperationException("Unknown native probe progress flag"),
+            } : int.Parse(call.Groups[2].Value) * 0xFFFC / int.Parse(call.Groups[3].Value) + 1;
+            var update = Assert.IsType<TaskbarUpdate.Progress>(decoder.Decode(new TaskbarMessage(state ? 0x441u : 0x440u, 42, argument)));
+            var progress = new FeedProgress(update.Value.State.ToString().ToLowerInvariant(), update.Value.Value);
+            badges.Add(TaskGroups.Badge(new TaskGroup("probe", [Window(42, "probe", progress: progress)])));
+        }
+
+        Assert.Contains("…", badges);
+        Assert.Contains("17%", badges);
+        Assert.Contains("61%", badges);
+    }
+
+    [Fact]
     public void S29_3_the_badge_prefers_progress_then_the_overlay_then_the_count()
     {
         var plain = new TaskGroup("g:a", [Window(1, "a"), Window(2, "a")]);
@@ -249,6 +285,24 @@ public sealed class TaskbarDepthTests
         var first = Assert.Single(run.Log, line => line.Contains("0xC123", StringComparison.Ordinal));
         Assert.Single(run.Log, line => line.Contains("0xC124", StringComparison.Ordinal));
         Assert.StartsWith("TaskbarMessageUndecoded", first, StringComparison.Ordinal);
+        Assert.Empty(run.Progress);
+        Assert.Empty(run.Overlays);
+    }
+
+    [Fact]
+    public void S29_3_our_readiness_broadcasts_are_not_undecoded_badges()
+    {
+        using var run = new BackchannelRun();
+        var button = Native.RegisterWindowMessage(run.Channel.ButtonCreatedName);
+        var tray = Native.RegisterWindowMessage(run.Tray.CreatedMessageName);
+        Assert.NotEqual(0u, button);
+        Assert.NotEqual(0u, tray);
+
+        Assert.False(run.Tray.Unhandled!(new TaskbarMessage(button, 0, 0)));
+        Assert.False(run.Tray.Unhandled!(new TaskbarMessage(tray, 0, 0)));
+
+        Assert.DoesNotContain(run.Log, line => line.Contains($"message 0x{button:X} ", StringComparison.Ordinal)
+            || line.Contains($"message 0x{tray:X} ", StringComparison.Ordinal));
         Assert.Empty(run.Progress);
         Assert.Empty(run.Overlays);
     }

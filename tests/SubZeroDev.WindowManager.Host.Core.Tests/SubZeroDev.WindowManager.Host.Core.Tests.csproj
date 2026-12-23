@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The Thumbnail and hoverPopup decisions carry no WinUI, so they are tested without the Surfaces project. -->
+    <Compile Include="..\..\src\SubZeroDev.WindowManager.Plugins.Indicators\SettingsActivation.cs" Link="Indicators\SettingsActivation.cs" />
     <Compile Include="..\..\src\SubZeroDev.WindowManager.Host.Surfaces\ThumbnailLogic.cs" Link="Surfaces\ThumbnailLogic.cs" />
   </ItemGroup>
   <ItemGroup>

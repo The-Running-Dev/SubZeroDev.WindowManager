@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "id": "acceptance.window-lifetimes",
+  "version": "1.0.0",
+  "displayName": "Acceptance window observer",
+  "publisher": "SubZeroDev",
+  "description": "Disposable-VM fixture; records only windows named WM-ACC-LIFETIME.",
+  "hostApi": "^1.1",
+  "entry": { "path": "WindowLifetimeProbe.exe", "args": [] },
+  "capabilities": [ "windows.read" ],
+  "modes": [ "coexistence", "replacement" ],
+  "requiresExplorer": false,
+  "contributions": [
+    { "id": "status", "kind": "panelItem", "displayName": "Observer", "multiInstance": false }
+  ],
+  "subscribes": [ "host.windows", "host.desktops" ],
+  "settingsVersion": 1
+}

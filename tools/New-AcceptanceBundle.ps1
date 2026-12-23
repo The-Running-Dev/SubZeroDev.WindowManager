@@ -68,6 +68,14 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'tools\acceptance'
     $entries['tools/acceptance/' + $file.Name] = $file.FullName
 }
 $entries['tools/TaskbarProbe.exe'] = Join-Path $root 'artifacts\taskbar-probe\TaskbarProbe.exe'
+$fixture = Join-Path $root 'artifacts\notification-fixture'
+foreach ($name in 'acceptance.cer', 'probe.msix', 'worker.msix') {
+    $entries['tools/notification-fixture/' + $name] = Join-Path $fixture $name
+}
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $fixture 'probe') -File -Recurse) {
+    $relative = $file.FullName.Substring($fixture.Length + 1).Replace('\', '/')
+    $entries['tools/notification-fixture/' + $relative] = $file.FullName
+}
 foreach ($key in $entries.Keys) {
     if (-not (Test-Path -LiteralPath $entries[$key] -PathType Leaf)) { throw "The CI artifact is missing $key." }
 }

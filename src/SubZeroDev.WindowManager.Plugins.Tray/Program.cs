@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using SubZeroDev.WindowManager.Protocol;
 using SubZeroDev.WindowManager.Sdk;
 
@@ -20,6 +21,8 @@ public sealed class TrayPlugin : Plugin
     private readonly Lock _gate = new();
     private JsonArray _icons = [];
     private IDisposable? _subscription;
+    private readonly bool _trace = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+    private int _updates;
 
     internal event EventHandler? Changed;
 
@@ -44,6 +47,10 @@ public sealed class TrayPlugin : Plugin
             }
 
             Changed?.Invoke(this, EventArgs.Empty);
+            if (_trace && Interlocked.Increment(ref _updates) <= 256)
+            {
+                Context.Log.LogInformation("TrayFeedReceived available={Available} icons={Icons}", update.Available, Icons.ToJsonString());
+            }
             return Task.CompletedTask;
         });
         return Task.CompletedTask;

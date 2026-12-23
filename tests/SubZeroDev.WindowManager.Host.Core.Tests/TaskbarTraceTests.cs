@@ -80,6 +80,34 @@ public sealed class TaskbarTraceTests
     }
 
     [Fact]
+    public void Tray_admission_evidence_is_separately_bounded_and_keeps_rejection_reason()
+    {
+        var output = new StringWriter();
+        using (var trace = new TaskbarTrace(output, "test-scoped", _ => { }))
+        {
+            for (var i = 0; i < TaskbarTrace.MaximumTrayResults + 3; i++)
+            {
+                trace.TrayResult(0, "42:1", 42, "native fixture", "invalid-owner", 2);
+            }
+        }
+
+        var rows = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonDocument.Parse(line)).ToArray();
+        try
+        {
+            var results = rows.Where(row => row.RootElement.GetProperty("type").GetString() == "tray-result").ToArray();
+            Assert.Equal(TaskbarTrace.MaximumTrayResults, results.Length);
+            Assert.Equal("invalid-owner", results[0].RootElement.GetProperty("disposition").GetString());
+            Assert.Equal("0x2A", results[0].RootElement.GetProperty("owner").GetString());
+            Assert.Equal(2, results[0].RootElement.GetProperty("icons").GetInt32());
+        }
+        finally
+        {
+            foreach (var row in rows) row.Dispose();
+        }
+    }
+
+    [Fact]
     public void Diagnostic_write_and_close_failures_do_not_escape_disposal()
     {
         var errors = new List<string>();

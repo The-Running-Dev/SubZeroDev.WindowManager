@@ -196,10 +196,15 @@ public sealed partial class NotificationsTests
             ("missing", "allowed", true, "IdentityMissing", "The notification helper is not registered."),
             ("ok", "denied", true, "AccessDenied", "Notification access is not allowed."),
             ("ok", "allowed", false, "NotificationsOff", "Notifications are switched off for your account."),
+            ("ok", "unspecified", false, "NotificationsOff", "Notifications are switched off for your account."),
         })
         {
             WriteFake(run, Fake(identity, access, switchedOn, NewItem("n1", "app.one", "One", "hello", minutesAgo: 1)));
-            status = await run.WaitForAsync(s => (string?)NotificationStatus(s)?["error"] == code, Reaction);
+            status = await run.WaitForAsync(s =>
+                (string?)NotificationStatus(s)?["error"] == code &&
+                (string?)NotificationStatus(s)?["identity"] == identity &&
+                (string?)NotificationStatus(s)?["access"] == access &&
+                (bool?)NotificationStatus(s)?["switchedOn"] == switchedOn, Reaction);
             Assert.Equal(identity, (string?)NotificationStatus(status)!["identity"]);
             Assert.Equal(access, (string?)NotificationStatus(status)!["access"]);
             Assert.Equal(switchedOn, (bool?)NotificationStatus(status)!["switchedOn"]);

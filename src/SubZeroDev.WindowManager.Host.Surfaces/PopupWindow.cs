@@ -97,6 +97,7 @@ public sealed class PopupWindow
             }
         };
         Handle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        PanelWindow.RemoveFrame(Handle);
         var style = WsExToolWindow | (placement == PopupPlacement.Toast ? WsExNoActivate : 0);
         SetWindowLongPtrW(Handle, GwlExStyle, GetWindowLongPtrW(Handle, GwlExStyle) | style);
     }

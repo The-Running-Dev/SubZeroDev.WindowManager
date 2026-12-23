@@ -26,11 +26,11 @@ param(
     param([string] $Destination, [bool] $SkipLaunch, [string] $LocalBundle)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-15-r15/WindowManager-VM-acceptance-2026-12-15-r15.zip'
-    $bundleSha256 = 'e32c5c2b415399dd977252379926c7dd6a1570d41438dd3f1fd4a88d1231c9e8'
-    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.82-win-x64.zip'
-    $appSha256 = '9f61cadc4af7bb6c1c0ab25fe72e6a5081600c71737a4dbd5d922c5129c891ad'
-    $buildCommit = '66e3e49132365b527356e9004aea32a11f116acc'
+    $bundleUrl = 'https://github.com/The-Running-Dev/SubZeroDev.WindowManager/releases/download/acceptance-vm-2026-12-21-r45/WindowManager-VM-acceptance-2026-12-21-r45.zip'
+    $bundleSha256 = '08d0a85e0d19cffc68c5d94119a0d87553a8edd3337c726c08db31182d68647c'
+    $appFile = 'SubZeroDev.WindowManager-0.1.0-ci.203-win-x64.zip'
+    $appSha256 = '0565674bd92981e2741b4a849bb7b0fccccc258e4628709ad00513b25b5e6735'
+    $buildCommit = 'bc1bca43a50585a50ca01f5f1139cd14c0100b5f'
     $temporary = $null
     $stage = $null
 
@@ -115,7 +115,7 @@ param(
             $download = Join-Path $temporary 'candidate.zip'
             if ($LocalBundle) { Copy-Item -LiteralPath $LocalBundle -Destination $download }
             else {
-                Write-Host 'Downloading the pinned VM candidate (about 116 MB)...'
+                Write-Host 'Downloading the pinned VM candidate (about 200 MB)...'
                 $originalTls = [Net.ServicePointManager]::SecurityProtocol
                 try {
                     [Net.ServicePointManager]::SecurityProtocol = $originalTls -bor [Net.SecurityProtocolType]::Tls12
@@ -150,6 +150,8 @@ param(
                 Copy-Item -LiteralPath $autoModules -Destination (Join-Path $stage 'acceptance') -Recurse
                 $taskbarProbe = Join-Path $expanded 'tools\TaskbarProbe.exe'
                 if (Test-Path -LiteralPath $taskbarProbe -PathType Leaf) { Copy-Item -LiteralPath $taskbarProbe -Destination (Join-Path $stage 'TaskbarProbe.exe') }
+                $notificationFixture = Join-Path $expanded 'tools\notification-fixture'
+                if (Test-Path -LiteralPath $notificationFixture) { Copy-Item -LiteralPath $notificationFixture -Destination (Join-Path $stage 'notification-fixture') -Recurse }
             }
             $autoLine = if ($hasAuto) { "Auto:   powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$destinationFull\Invoke-AcceptanceAuto.ps1`" -ConfirmDisposableVm`n        (scripted run; sends real keys and mouse input, so leave the VM alone while it runs)`n" } else { '' }
             $quickStart = @"
@@ -170,7 +172,9 @@ After reading the guide, guest-only registration commands are:
   & '$destinationFull\SubZeroDev.WindowManager.exe' --shell off
 Sign out/in only when that test is prepared. Restore the VM snapshot if needed.
 
-No compiler, Spy++ or notification certificate is installed. Native acceptance
+No compiler or Spy++ is installed. The bundle includes a public test certificate;
+the disposable-VM automation imports it before registering notification fixtures.
+Native acceptance
 and physical device checks remain open.
 The bootstrap does not stop Explorer, change the sign-in shell or reboot.
 The runner opens the checklist, records observations, controls guest shell

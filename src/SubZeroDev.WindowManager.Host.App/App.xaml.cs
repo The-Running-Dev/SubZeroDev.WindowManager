@@ -234,9 +234,20 @@ public sealed partial class App : Application
 
             // The notification area and other programs' app bars: both are Explorer's taskbar's to answer.
             var feeds = _feeds;
-            _trayHost = TrayHost.Start(hooked, line => log.Write(LogLevel.Warning, "tray", line),
+            _trayHost = TrayHost.Start(hooked, line => log.Write(
+                line.StartsWith("TaskbarTraceStarted:", StringComparison.Ordinal) ? LogLevel.Info : LogLevel.Warning, "tray", line),
                 new TrayAppBars(monitors, workArea, PrimaryTaskbar));
-            _trayHost.IconsChanged += (_, _) => feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
+            var traceTray = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+            var trayPublishes = 0;
+            _trayHost.IconsChanged += (_, _) =>
+            {
+                var snapshot = TrayFeed.Snapshot(_trayHost.Icons);
+                feeds.PublishHost(TrayFeed.FeedId, snapshot);
+                if (traceTray && Interlocked.Increment(ref trayPublishes) <= 256)
+                {
+                    log.Write(LogLevel.Info, "tray", $"TrayFeedPublished {snapshot.ToJsonString()}");
+                }
+            };
             feeds.PublishHost(TrayFeed.FeedId, TrayFeed.Snapshot(_trayHost.Icons));
             feeds.PublishHost(DoNotDisturbFeed.FeedId, DoNotDisturbFeed.Snapshot(false));
 
@@ -284,7 +295,38 @@ public sealed partial class App : Application
             new ElementActions(_router, _contributions), foreground,
             new IconResolver(new IconService(), () => _theme!.IconChain, (key, size) => _trayHost?.Image(key, size)),
             () => _settings.ToastCorner ?? ToastCorner.BottomRight, _thumbnails, windows.Model);
-        _surfaces.PanelCreated += (_, panel) => panel.Panel.ContextFlyout = PanelMenu();
+        _surfaces.PanelCreated += (_, panel) =>
+        {
+            // An automatic ContextFlyout consumes ContextRequested before the desktop
+            // contribution can route empty-space clicks to its own context action.
+            if (panel.Definition.Behaviour != PanelBehaviour.Desktop)
+            {
+                panel.Panel.ContextFlyout = PanelMenu();
+                return;
+            }
+
+            // Subscribed after SurfaceManager's routing, so the panel menu opens only when no
+            // contribution took the request. Without it Settings and Exit are unreachable.
+            var menu = PanelMenu();
+            panel.Panel.ContextRequested += (sender, args) =>
+            {
+                if (args.Handled)
+                {
+                    return;
+                }
+
+                args.Handled = true;
+                var target = (FrameworkElement)sender;
+                if (args.TryGetPosition(target, out var position))
+                {
+                    menu.ShowAt(target, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = position });
+                }
+                else
+                {
+                    menu.ShowAt(target);
+                }
+            };
+        };
         if (replacement)
         {
             // The desktop goes down first so the panels open above it; a wallpaper change in Windows redraws it.

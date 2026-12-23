@@ -68,7 +68,8 @@ public sealed class SessionService : ISessionService
     private const uint TokenQuery = 0x8;
     private const uint SePrivilegeEnabled = 0x2;
 
-    [StructLayout(LayoutKind.Sequential)]
+    // Native LUID consists of two DWORDs and has four-byte alignment, including on x64.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct TokenPrivileges
     {
         public uint Count;

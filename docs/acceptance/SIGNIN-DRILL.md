@@ -1,5 +1,42 @@
 # Issue #28 sign-in drill: verification and acceptance record
 
+## Automated fresh sign-in qualification (2026-12-19)
+
+The repository scenario now owns the full disposable-VM drill. After coexistence,
+replacement and normal restoration, `windows-vm.json` runs eight additional steps
+through `tools/automation/fresh-signin.ps1` and `tools/acceptance/FreshSignIn.ps1`.
+The shared runner reboots and signs the same account in between observations;
+no interactive operator or Codex installation in the guest is needed.
+
+The drill exercises the actual Settings shell switch, the following Explorer
+sign-in, the Restore Explorer command after another replacement sign-in, the
+zero-restart-budget crash and real failure dialog, a genuinely unavailable
+installed host executable, Shift held by the Hyper-V virtual keyboard at sign-in,
+and final Explorer registration/restoration. Each rebooted step records changed
+boot and token logon identities for the same SID. Missing-host and Shift results
+require a current Guardian diagnostic as well as Explorer shell ownership and
+absence of a running host. Original settings bytes and the held executable are
+restored, including failure cleanup.
+
+The Shift step uses shared runner commit
+`d515843c264f4728fb3fdd514cfd3a88c03d3a47`, which refreshes the held key
+independently while a guest connection blocks.
+It temporarily preserves the original automatic-sign-in Shift override value and
+registry type, and releases the virtual key on success and failure.
+
+Local verification: actual read-only token/logon queries, both settings-presence
+variants of the complete mocked sequence, and rejection of unchanged boot/logon,
+wrong SID, stale/missing diagnostics and wrong step order pass in PowerShell 7
+and Windows PowerShell 5.1. Independent review identified and resolved the
+standard-account Winlogon access issue. The [current native ledger](NATIVE-VM-2026-12-20.md)
+records passing Settings-off, following Explorer sign-in, Restore Explorer,
+exhausted-budget and missing-host routes. Corrective native run 50572321654 also
+passed fresh Shift fallback (second prehook attempt) and final CLI-off Explorer
+restoration. Its changed boot/logon identities and current Guardian bypass receipt
+qualify those routes; the first attempt showed Sticky Keys and remains unsuccessful.
+The run later failed its power-lock hook dependency, separately from sign-in.
+The historical record below is not a newer verdict.
+
 Prepared 2026-11-05 against main `83657d6` (PR #47 included).
 [Issue #28](https://github.com/The-Running-Dev/SubZeroDev.WindowManager/issues/28)
 remains open. Use the [operator procedure](../../tools/SignInDrill/README.md)

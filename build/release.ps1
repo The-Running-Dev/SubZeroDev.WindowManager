@@ -38,7 +38,7 @@ $builtIn = @(
     @{ Id = 'subzerodev.tray'; Project = 'SubZeroDev.WindowManager.Plugins.Tray' }
     @{ Id = 'subzerodev.desktop-icons'; Project = 'SubZeroDev.WindowManager.Plugins.DesktopIcons' }
     @{ Id = 'subzerodev.session'; Project = 'SubZeroDev.WindowManager.Plugins.Session' }
-    @{ Id = 'subzerodev.indicators'; Project = 'SubZeroDev.WindowManager.Plugins.Indicators' }
+    @{ Id = 'subzerodev.indicators'; Project = 'SubZeroDev.WindowManager.Plugins.Indicators'; Framework = 'net10.0-windows10.0.26100.0' }
     @{ Id = 'subzerodev.notifications'; Project = 'SubZeroDev.WindowManager.Plugins.Notifications'; Framework = 'net10.0-windows10.0.26100.0' }
     @{ Id = 'subzerodev.desktops'; Project = 'SubZeroDev.WindowManager.Plugins.Desktops' }
     @{ Id = 'subzerodev.quick-settings'; Project = 'SubZeroDev.WindowManager.Plugins.QuickSettings'; Framework = 'net10.0-windows10.0.26100.0' }

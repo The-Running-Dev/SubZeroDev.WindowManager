@@ -57,6 +57,11 @@ $taskName = 'WindowManagerAcceptanceResume'
 $modules = Join-Path $PSScriptRoot 'acceptance'
 . (Join-Path $modules 'Common.ps1')
 . (Join-Path $modules 'Probes.ps1')
+. (Join-Path $modules 'Extended.ps1')
+. (Join-Path $modules 'Notifications.ps1')
+. (Join-Path $modules 'Recovery.ps1')
+. (Join-Path $modules 'Lifetimes.ps1')
+. (Join-Path $modules 'Tray.ps1')
 
 # ---------------------------------------------------------------- state and helpers
 
@@ -108,7 +113,7 @@ function Get-LogonUtc {
 function Invoke-Probe {
     param([string] $Gate, [scriptblock] $Body)
     try { & $Body }
-    catch { Add-Observation $Gate 'probe-error' Inconclusive ($_.Exception.Message) }
+    catch { Add-Observation $Gate 'probe-error' Fail ($_.Exception.ToString()) }
     finally {
         try { Close-OpenPopups } catch { }
         try { Stop-Fixtures } catch { }
@@ -128,6 +133,7 @@ function Invoke-CoexistenceStage {
     $all = -not $Selected -or $Selected.Count -eq 0
     function Want([string] $Name) { return ($all -or ($Selected -contains $Name)) }
     $null = Initialize-Acceptance -Install $install -Results $results -Stage $(if ($all) { 'coexistence' } else { 'adhoc' })
+    if ($all) { Invoke-Probe 'S24.9' { Invoke-ProbeNotificationSetup } }
     if ($all -or (Want 'Coexistence') -or -not (Get-HostProcessIds).Count) {
         Invoke-Probe 'Coexistence' { [void](Invoke-ProbeCoexistence) }
     }
@@ -173,11 +179,14 @@ function Start-ReplacementArm {
     $null = Initialize-Acceptance -Install $install -Results $results -Stage 'replacement-arm'
     $State.shellBefore = [string](Get-ShellRegistration)
     $State.phase = 'replacement-run'
+    Set-AcceptanceDesktopLayout
+    [IO.File]::WriteAllText((Join-Path $results 'boot-before-replacement.txt'), (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o'), $script:AccUtf8)
     [void](Set-TaskbarTraceVariable $State)
     Save-State $State
     $on = Invoke-Guardian @('--shell', 'on') 'shell-on'
     if ($on.ExitCode -ne 0) {
         $State.phase = 'aborted'; Save-State $State; Remove-ResumeTask; Remove-TaskbarTraceVariable
+        Restore-AcceptanceDesktopLayout
         Add-Observation 'Replacement' 'shell-on' Fail ("--shell on exited with $($on.ExitCode); see $($on.Output) and $($on.Error). Nothing was changed.")
         return $false
     }
@@ -196,21 +205,37 @@ function Invoke-ReplacementStage {
         $ok = [bool]($state_ | Select-Object -Last 1)
         if ($ok) {
             $script:Acc.GateSuffix = ' (replacement)'
+            Invoke-Probe 'WaysBack' { Test-AcceptanceColdBoot }
             Invoke-Probe 'S29.2' { Invoke-ProbeHover }
             Invoke-Probe 'S30' { Invoke-ProbeDesktop }
             Invoke-Probe 'S28' { Invoke-ProbeWinX -Attempts $WinXAttempts }
             Invoke-Probe 'S31' { Invoke-ProbeAltTab }
-            $tracePath = [string]$State.taskbarTrace
+            Invoke-Probe 'S31' { Invoke-ProbeSwitcherFallback }
+            Invoke-Probe 'S26.9' { Invoke-ProbeOtherDesktop }
+            Invoke-Probe 'S26.9' { Invoke-ProbeShellRoleCloaking }
+            Invoke-Probe 'S29.4' { Invoke-ProbeJumpListEvidence }
+            Invoke-Probe 'S24.9' { Invoke-ProbeNotificationSwitch }
+            Invoke-Probe 'S24.1' { Invoke-ProbeNativeNotifications }
+            $tracePath = if ($script:CurrentTaskbarTrace) { $script:CurrentTaskbarTrace } else { [string]$State.taskbarTrace }
             Invoke-Probe 'S29.3' { Invoke-ProbeTaskbarTransport -Mode Host -TracePath $tracePath }
+            Invoke-Probe 'VM' { Invoke-ProbeVmCapabilities }
+            Invoke-Probe 'S19' { Invoke-ProbeNativeTray }
+            Invoke-Probe 'S19.6' { Invoke-ProbeNativeAppBar }
+            Invoke-Probe 'S22' { Invoke-ProbeNativeIndicatorSettings }
             Invoke-Probe 'S12.6' { Invoke-ProbeShowDesktop }
             Invoke-Probe 'S12.3' { Invoke-ProbeFullScreen }
+            Invoke-Probe 'S25.9' { Invoke-ProbeWindowLifetimes }
             Invoke-Probe 'S14.4' { Invoke-ProbeSampleShots }
+            Invoke-Probe 'S24.8' { Invoke-ProbeIdleCpu }
+            Invoke-Probe 'S18.7' { Invoke-ProbeFolderWindow }
+            Invoke-Probe 'WaysBack' { Invoke-ProbeRecovery }
         }
     }
-    catch { Add-Observation 'Replacement' 'stage-error' Inconclusive $_.Exception.Message }
+    catch { Add-Observation 'Replacement' 'stage-error' Fail $_.Exception.ToString() }
     finally {
         $script:Acc.GateSuffix = ''
         try { Stop-Fixtures } catch { }
+        try { Restore-AcceptanceDesktopLayout } catch { Add-Observation 'S30' 'restore-layout' Fail $_.Exception.ToString() }
         Remove-TaskbarTraceVariable
         # Whatever happened above, the guest must go back to Explorer.
         $off = Invoke-Guardian @('--shell', 'off') 'shell-off'
@@ -283,8 +308,12 @@ function Complete-Run {
 
 function Invoke-AbortRun {
     $null = Initialize-Acceptance -Install $install -Results $results -Stage 'abort'
-    Stop-WindowManager
+    # Windows can restart the registered shell when its application runtime
+    # exits. Unregister before releasing that runtime during final cleanup.
     $off = Invoke-Guardian @('--shell', 'off') 'abort-shell-off'
+    if ($off.ExitCode -ne 0) { throw "Abort could not unregister the shell: $($off.ExitCode)." }
+    Stop-WindowManager
+    Restore-AcceptanceDesktopLayout
     Remove-ResumeTask
     Remove-TaskbarTraceVariable
     $state = Read-State
