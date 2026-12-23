@@ -9,7 +9,9 @@ namespace SubZeroDev.WindowManager.Host.Platform;
 
 /// <summary>
 /// Starts each plugin worker inside a job object that kills it when the host's handle closes, so a
-/// worker never outlives the host however the host ends (I3). A worker is created suspended, put in
+/// worker never outlives the host however the host ends (I3). The handle stays open after the worker
+/// ends: programs the user opened through a plugin are in its job and must survive a worker restart.
+/// A worker is created suspended, put in
 /// the job, then resumed, so it cannot start a child outside the job. It inherits only its stderr pipe
 /// and the NUL device; nothing else of the host's.
 /// </summary>
@@ -45,6 +47,7 @@ public sealed unsafe class WorkerLauncher : IWorkerLauncher, IDisposable
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
+                PruneEmptyJobs();
                 // A packaged process may already belong to an OS job. Windows permits nesting it
                 // in an empty job, but not in a job containing unrelated workers (I3 still holds).
                 var job = CreateJob();
@@ -70,18 +73,27 @@ public sealed unsafe class WorkerLauncher : IWorkerLauncher, IDisposable
     {
         lock (_gate)
         {
-            return _jobs.SelectMany(ProcessIds).Distinct().ToArray();
+            return _jobs.SelectMany(job => ProcessIds(job) ?? []).Distinct().ToArray();
         }
     }
 
-    private static IReadOnlyList<int> ProcessIds(SafeFileHandle job)
+    /// <summary>Closes jobs with nothing left in them. A job that cannot be queried is kept.</summary>
+    private void PruneEmptyJobs()
+    {
+        foreach (var job in _jobs.Where(job => ProcessIds(job) is { Count: 0 }).ToList())
+        {
+            ReleaseJob(job);
+        }
+    }
+
+    private static IReadOnlyList<int>? ProcessIds(SafeFileHandle job)
     {
         const int capacity = 512;
         var size = sizeof(uint) * 2 + sizeof(nuint) * capacity;
         var buffer = stackalloc byte[size];
         if (!JobNative.QueryInformationJobObject(job, JobNative.JobObjectBasicProcessIdList, buffer, (uint)size, out _))
         {
-            return [];
+            return null;
         }
 
         var count = ((uint*)buffer)[1];
@@ -220,7 +232,7 @@ public sealed unsafe class WorkerLauncher : IWorkerLauncher, IDisposable
                         if (JobNative.ResumeThread(threadHandle) == uint.MaxValue)
                             throw new Win32Exception(Marshal.GetLastPInvokeError(), "ResumeThread failed.");
                         stderr.DisposeLocalCopyOfClientHandle();
-                        return new WorkerProcess(processHandle, (int)process.ProcessId, stderr, () => ReleaseJob(job));
+                        return new WorkerProcess(processHandle, (int)process.ProcessId, stderr);
                     }
                     catch
                     {
@@ -252,12 +264,10 @@ public sealed unsafe class WorkerLauncher : IWorkerLauncher, IDisposable
         private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly RegisteredWaitHandle _wait;
         private readonly ProcessWaitHandle _waitHandle;
-        private readonly Action _releaseJob;
         private int _disposed;
 
-        public WorkerProcess(SafeProcessHandle handle, int processId, Stream standardError, Action releaseJob)
+        public WorkerProcess(SafeProcessHandle handle, int processId, Stream standardError)
         {
-            _releaseJob = releaseJob;
             _handle = handle;
             ProcessId = processId;
             StandardError = standardError;
@@ -287,7 +297,6 @@ public sealed unsafe class WorkerLauncher : IWorkerLauncher, IDisposable
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            _releaseJob();
             _wait.Unregister(null);
             _waitHandle.Dispose();
             StandardError.Dispose();

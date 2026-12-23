@@ -126,7 +126,10 @@ public sealed class IndicatorsPlugin : Plugin
         Context.Log.LogInformation("SettingsActivationRequested uri={Uri}", uri);
         // ShellExecute's protocol broker can fail when Explorer is absent.
         // Use the Windows URI activation API directly, including its refusal result.
-        var launched = await Windows.System.Launcher.LaunchUriAsync(new Uri(uri));
+        var launched = await SettingsActivation.TryUriAsync(
+            async () => await Windows.System.Launcher.LaunchUriAsync(new Uri(uri)),
+            e => Context.Log.LogWarning("SettingsUriActivationFailed uri={Uri} hresult=0x{HResult:X8}", uri, e.HResult))
+            .ConfigureAwait(false);
         Context.Log.LogInformation("SettingsUriActivationCompleted uri={Uri} launched={Launched}", uri, launched);
         if (!launched)
         {

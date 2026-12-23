@@ -300,7 +300,32 @@ public sealed partial class App : Application
             // An automatic ContextFlyout consumes ContextRequested before the desktop
             // contribution can route empty-space clicks to its own context action.
             if (panel.Definition.Behaviour != PanelBehaviour.Desktop)
+            {
                 panel.Panel.ContextFlyout = PanelMenu();
+                return;
+            }
+
+            // Subscribed after SurfaceManager's routing, so the panel menu opens only when no
+            // contribution took the request. Without it Settings and Exit are unreachable.
+            var menu = PanelMenu();
+            panel.Panel.ContextRequested += (sender, args) =>
+            {
+                if (args.Handled)
+                {
+                    return;
+                }
+
+                args.Handled = true;
+                var target = (FrameworkElement)sender;
+                if (args.TryGetPosition(target, out var position))
+                {
+                    menu.ShowAt(target, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = position });
+                }
+                else
+                {
+                    menu.ShowAt(target);
+                }
+            };
         };
         if (replacement)
         {

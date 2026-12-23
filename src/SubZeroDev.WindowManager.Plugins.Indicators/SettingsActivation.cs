@@ -6,6 +6,20 @@ internal static class SettingsActivation
 {
     internal const string AppId = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 
+    /// <summary>A URI activation that throws is a refusal too, so the caller still tries direct activation.</summary>
+    internal static async Task<bool> TryUriAsync(Func<Task<bool>> launch, Action<Exception> failed)
+    {
+        try
+        {
+            return await launch().ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            failed(e);
+            return false;
+        }
+    }
+
     [DllImport("ole32.dll")]
     internal static extern int CoAllowSetForegroundWindow([MarshalAs(UnmanagedType.IUnknown)] object target, nint reserved);
 
