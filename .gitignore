@@ -7,3 +7,9 @@ TestResults/
 .claude/
 src/SubZeroDev.WindowManager.Plugins.Notifications/package/*.msix
 src/SubZeroDev.WindowManager.Plugins.Notifications/package/*.cer
+
+# Documentation site dependencies, build state and output.
+website/node_modules/
+website/.docusaurus/
+website/site/dist/
+website/build/

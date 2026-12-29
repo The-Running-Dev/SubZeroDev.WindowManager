@@ -22,12 +22,4 @@ Each preset is four files, and a theme author can copy them as a starting point:
 
 ## Screenshots
 
-Take both screenshots with the same layout and the same open windows.
-
-### Glass
-
-_Screenshot to be added: `docs/images/sample-glass.png`._
-
-### Retro
-
-_Screenshot to be added: `docs/images/sample-retro.png`._
+No screenshots are published yet.

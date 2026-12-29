@@ -2,6 +2,8 @@
 
 ## What a release holds
 
+No official release has been made yet. The "VM acceptance" pre-releases on GitHub are automated test builds for virtual machines, not for installing. To get the app now, [build it locally](#building-a-release-locally). The repository has no licence file, so it is not open source.
+
 A tag `v<version>` runs `.github/workflows/release.yml`, which publishes a GitHub release with:
 
 - `SubZeroDev.WindowManager-<version>-win-x64.zip`: the app.
@@ -27,9 +29,11 @@ Nothing needs administrator rights.
 1. Unpack the zip anywhere you can write to, for example `%LOCALAPPDATA%\Programs\SubZeroDev.WindowManager`.
 2. Run `SubZeroDev.WindowManager.exe --first-run`. This adds a Start-menu shortcut and starts the app. If `startAtSignIn` is `true` in `settings.json`, it also adds an `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value. Later runs need no flag.
 
-To remove it, run `SubZeroDev.WindowManager.exe --uninstall`, then delete the folder. That removes the shortcut and the Run value. Your settings, layouts and plugins stay in `%LOCALAPPDATA%\SubZeroDev\WindowManager`. Delete that folder too if you want them gone.
+To remove it, exit the app, run `SubZeroDev.WindowManager.exe --uninstall`, then delete the folder. That removes the shortcut and the Run value, and puts your shell setting back if the app was your shell. Do not delete or move the folder while the app is [registered as your shell](replacement-mode.md): you could sign in to an empty screen. Your settings, layouts and plugins stay in `%LOCALAPPDATA%\SubZeroDev\WindowManager`. Delete that folder too if you want them gone.
 
 ## Writing a plugin
+
+A plugin runs as an ordinary program with your account's rights. It is not sandboxed, and the capabilities listed in `plugin.json` are not enforced. Install only plugins you trust.
 
 `samples/HelloPlugin` is a complete plugin that uses only the released packages. To start your own:
 
