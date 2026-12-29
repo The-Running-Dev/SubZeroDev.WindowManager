@@ -2,7 +2,7 @@
 
 In coexistence mode (the default) the app runs alongside Explorer. In replacement mode Windows starts the app at sign-in instead of Explorer, and Explorer does not run.
 
-Shell registration is per user and needs no administrator rights. Notification certificate setup is a separate manual step described below.
+Shell registration is per user and needs no administrator rights. Notification identity and access require separate setup described below; the disposable acceptance fixture automates that setup.
 
 Implementation and native acceptance are tracked separately in [acceptance.md](acceptance.md); several real-shell gates remain open. Start in a disposable VM/account before changing your daily sign-in shell.
 
@@ -81,7 +81,7 @@ In replacement mode the host takes the roles Explorer plays:
 - **Volume, network and battery.** Plugin `subzerodev.indicators` shows each as a panel item. The volume popup has a mute switch and a level slider (the arrow keys move it by 2 %); the network and battery popups show the state and open the matching Settings page. The battery item hides itself on a machine without a battery.
 - **Built-in layout.** A preset that uses the built-in `subzerodev.default` layout gets the `subzerodev.shell` layout in replacement mode: launcher, running windows, notification area, the notifications bell, the three indicators, clock and power menu along the bottom. Save your own `subzerodev.default` to keep it instead.
 - **Notifications.** Plugin `subzerodev.notifications` shows other applications' Windows notifications as pop-ups in a corner (`toastCorner` in `settings.json`: `topLeft`, `topRight`, `bottomLeft` or `bottomRight`), lists them in a centre opened from the bell or with Win+N, and opens, dismisses or clears them. The bell's settings are `popupSeconds` (2–30, default 6), `maxVisible` (1–5, default 3) and `popups`. Do-not-disturb (`host.notifications.setDoNotDisturb {"on": true}`) keeps the pop-ups away but not the history. The shell keeps no notification text on disk or in its logs; only `lastSeen` and the do-not-disturb choice are saved. Other Windows-key chords can be bound in `settings.json` under `windowsKeys` (chord to command id, for example `"Win+B": "notifications.openCentre"`); the file is read once at start-up, so a change needs a restart, and a chord is swallowed only while its command exists and is available.
-- **Notification setup.** Windows only lets an application read other applications' notifications when it has a package identity and you have allowed it, so the one-time steps are yours; the shell changes none of these settings. Build the sparse package, then run `register.ps1` from `src/SubZeroDev.WindowManager.Plugins.Notifications/package`. It prints the `Import-Certificate` command that trusts the package's certificate; run that yourself from an elevated prompt. Then allow *Notification access* for SubZeroDev Notifications in Settings › Privacy & security › Notifications, and switch notifications on. Until each step is done the bell shows *Notifications need setting up* and its Set up page names the step that is missing (`IdentityMissing`, `AccessDenied` or `NotificationsOff`). Checks S24.1 and S24.9 are done by hand on Ben's machine.
+- **Notification setup.** Windows only lets an application read other applications' notifications when it has a package identity and you have allowed it, so the one-time steps are yours; the shell changes none of these settings. Build the sparse package, then run `register.ps1` from `src/SubZeroDev.WindowManager.Plugins.Notifications/package`. It prints the `Import-Certificate` command that trusts the package's certificate; run that yourself from an elevated prompt. Then allow *Notification access* for SubZeroDev Notifications in Settings › Privacy & security › Notifications, and switch notifications on. Until each step is done the bell shows *Notifications need setting up* and its Set up page names the step that is missing (`IdentityMissing`, `AccessDenied` or `NotificationsOff`). The disposable acceptance workflow automates its fixture's trust/access setup and checks S24.1/S24.9 with a real independent producer. See the [native ledger](acceptance/NATIVE-VM-2026-12-20.md) for their current verdicts.
 - **Quick settings.** Plugin `subzerodev.quick-settings` adds a panel item and opens a panel with Win+A (a second press closes it) or `quicksettings.open`. The tiles are Wi-Fi, Bluetooth, airplane mode, brightness and do-not-disturb, and each shows the value read back from the device, not the value asked for. A device the machine does not have has no tile. If Windows refuses a change, the tile is disabled for ten seconds with the reason and keeps the real value. `quicksettings.set {"id": "wifi", "value": true}` does the same from a script. Do-not-disturb is the shell's own switch (`host.notifications.setDoNotDisturb`); it does not change Windows' setting. Win+A is swallowed only while the plugin is running.
 - **Other applications' app bars.** A docked toolbar gets its edge from the same work-area service as the host's `reserve` panels, so the two never overlap. `ABM_GETTASKBARPOS` reports the primary monitor's first panel as the taskbar.
 
@@ -90,6 +90,8 @@ Add the tray item to a panel with plugin `subzerodev.tray`. In coexistence mode 
 Flashing windows mark their running-windows button for attention until you activate them.
 
 ## Qualified for daily use
+
+Native VM qualification and the intended-machine week are separate. See the [current unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) for native evidence and remaining software failures; the original test references below are not an up-to-date native-results table. The unattended harness now covers fresh-sign-in recovery, Win+E, keyboard paths, lock and session-ending actions. Pending execution is not a pass.
 
 Each criterion the brief sets for replacement mode, with what the automated tests show and the result of a week of daily use on Ben's machine (Windows 11 Enterprise 26200). The week's column is filled in by hand; until then it says *pending*.
 
@@ -115,17 +117,17 @@ These come from Explorer or processes it hosts, so in replacement mode they work
 | --- | --- | --- |
 | Start menu and search | Missing; the Start menu stays closed | The launcher (Windows key, Ctrl+Esc) |
 | Taskbar | Missing | Panels with running windows |
-| Toast notifications | Implemented; Explorer-free history and package identity remain unverified (S24.1/S24.9) | Notifications plugin, after manual setup |
-| Notification centre and calendar flyout | Centre implemented; calendar flyout is outside scope | Bell / Win+N; S24 native gates remain open |
+| Toast notifications | r28 passed Explorer-free native history, production-worker identity and app activation; automatic updates can take up to 60 seconds | Notifications plugin, after Windows consent setup |
+| Notification centre and calendar flyout | Native centre history and account-switch restoration passed; calendar flyout is outside scope | Bell / Win+N; the native ledger retains the separate failed CPU sample |
 | Quick Settings (Win+A) | Replaced by the shell's own panel: Wi-Fi, Bluetooth, airplane mode, brightness and do-not-disturb; Wi-Fi network choice and volume are not in it | The network and volume items; Settings for the rest |
-| Task View and virtual desktops (Win+Tab, Win+Ctrl+arrows) | Shell-owned desktops and overview implemented; native popup thumbnail checks remain open | Desktops item / Win+Tab; hidden desktops use cards |
-| Alt+Tab | Themed switcher implemented; real chord masking, focus and thumbnails need acceptance | Classic switcher when the plugin is unavailable |
-| Win+X menu | Implemented; repeated native mouse selection needs acceptance | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu. Run, Search and Desktop use the launcher and show-desktop, since Windows' own shortcuts for them need Explorer |
+| Task View and virtual desktops (Win+Tab, Win+Ctrl+arrows) | Native desktop switching, activation and live popup updates passed; intended display coverage remains | Desktops item / Win+Tab; hidden desktops use cards |
+| Alt+Tab | Native VM checks passed for chord masking, focus, repeated selection/cancellation and two live thumbnails; intended GPU/driver coverage remains | Classic switcher when the plugin is unavailable |
+| Win+X menu | Twenty real pointer selections passed in the native VM | Win+X opens the power-menu popup from the user's WinX folders (built-in tools if there are none); its "Tools" button in the panel opens the same menu. Run, Search and Desktop use the launcher and show-desktop, since Windows' own shortcuts for them need Explorer |
 | Snap layouts flyout | Degrades: Win+arrow snapping stays, the layouts flyout may not appear | — |
 
 ## Ways back to Explorer, checked on a real sign-in
 
-Each is exercised once with the app registered (S23.3). Until then each says *pending*.
+Each is exercised with the app registered (S23.3). The [unattended VM ledger](acceptance/NATIVE-VM-2026-12-20.md) distinguishes actual fresh-sign-in evidence from same-session recovery. The r26 and first r28 runs qualified the Settings, restore-command and failure-fallback routes below; their later Shift-stage failures do not invalidate those earlier observations or qualify Shift.
 
 Use the [bounded sign-in drill](../tools/SignInDrill/README.md) for issue #28.
 It saves an independent rollback baseline, captures real desktop/tray owners,
@@ -137,10 +139,10 @@ only the harness; none of the real sign-in rows below has been exercised by it.
 | Way back | Result |
 | --- | --- |
 | `--shell off`, then sign out and in | *pending* |
-| **Use as my shell** switch in Settings | *pending* |
-| `host.shell.restoreExplorer` | *pending* |
+| **Use as my shell** switch in Settings | Passed in the VM: replacement sign-in, switch off, then a new Explorer sign-in with registration removed |
+| `host.shell.restoreExplorer` | Passed in the VM after a new replacement sign-in: Explorer takes ownership and the original registration is preserved |
 | Shift held at sign-in | *pending* |
-| Automatic fallback after a host that cannot start (a broken install) | *pending* |
+| Automatic fallback after a host that cannot start (a broken install) | Passed in the VM after fresh sign-ins: exhausted restart budget and missing installed host both restore Explorer |
 
 ## Guardian exit codes
 
@@ -157,11 +159,11 @@ only the harness; none of the real sign-in rows below has been exercised by it.
 
 - **Is the per-user value honoured on your build?** Whether Windows 11 Enterprise 26200 honours it remains unverified. Establish the result on the exact build/UBR with the [sign-in drill](../tools/SignInDrill/README.md#determine-the-registration-mechanism-from-evidence) before considering the per-user Custom User Interface policy value; any switch requires a separate decision entry. The drill never writes that policy. This is checked by hand (S17.7): after `--shell on` and signing out and in, the guardian runs and `explorer.exe` does not; after `--shell off` and another sign-in, Explorer is back.
 - Real audio, network and battery devices, and whether each `ms-settings:` page opens without Explorer, are checked by hand; the tests use a file of their own. The indicators show text labels until an asset pack gives their icons images. Wi-Fi networks are chosen in Settings, not in the popup.
-- The real Windows key and the five power commands are checked by hand; the tests inject marked keys the host swallows and record the commands. Win+Tab and the virtual-desktop keys now invoke the shell's own desktops; their real-session behavior belongs to the acceptance run.
+- The VM acceptance workflow exercises the real Windows key and actual lock/sign-out/restart/shutdown commands, including confirmation clicks and independent host transition receipts. Their current results are recorded in the native ledger. Physical sleep/resume remains a target-device check. Win+Tab and the virtual-desktop keys invoke the shell's own desktops and are covered by native acceptance separately from the marked-key unit tests.
 - Real tray apps and docked toolbars are checked by hand; the tests use a client of their own. Other app bars are not told (`ABN_POSCHANGED`) when the host's own panels change.
 - Your real wallpaper and Desktop folders are checked by hand; the tests use files of their own. Desktop icons stack in one column, with no wrapping grid, and cannot be dragged.
 - The quick-settings panel's real radios, DDC/CI brightness on Ben's monitors and the built-in panel's brightness are checked by hand (S27.4); the tests use fake devices and never change the machine's radios or brightness. Until Ben has run those checks, whether Windows lets an unpackaged process switch a radio is not known; a refusal shows as a disabled tile with its reason. A monitor that does not answer DDC/CI has no brightness tile.
 - A window that changes its icon can be marked for attention as if it flashed, until you activate it.
-- The week of daily use, the ways back on a real sign-in and a cold restart without `explorer.exe` are recorded by hand in the tables above.
+- The week of daily use remains a check on the intended machine. Automated fresh-sign-in evidence is recorded in the table above and the unattended VM ledger.
 
-- Native taskbar progress/overlay badges are unsupported until the S29.3 transport and decoder gates pass. The injected tests and PR #45 diagnostic do not establish working native badges. See [the experiment](taskbar-backchannel-experiment.md).
+- Native taskbar progress/overlay transport passed in the acceptance VM: twelve real `ITaskbarList3` calls, decoded progress and overlay updates, UI observations and no reported transport failures. This qualifies the tested Windows build; the intended machine still needs coverage. See [the native ledger](acceptance/NATIVE-VM-2026-12-20.md) and [the experiment](taskbar-backchannel-experiment.md).

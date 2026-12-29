@@ -18,7 +18,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="wm:WmPanel">
-                    <Border Margin="8,4" CornerRadius="12" Background="{ThemeResource Wm.Brush.surface}"
+                    <Border x:Name="PART_Surface" Margin="8,4" CornerRadius="12" Background="{ThemeResource Wm.Brush.surface}"
                             BorderBrush="{ThemeResource Wm.Brush.border}" BorderThickness="1">
                         <Grid Padding="10,0" ColumnSpacing="12">
                             <Grid.ColumnDefinitions>

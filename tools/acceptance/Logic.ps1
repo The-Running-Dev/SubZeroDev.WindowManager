@@ -21,6 +21,20 @@ function Get-Verdict {
     return 'Fail'
 }
 
+# Match the fixture's known paint inside a captured popup, rather than counting arbitrary
+# colours (a black frame and its border also have many anti-aliased colours).
+function Get-BitmapColourRatio {
+    param($Bitmap, [string] $Colour, [ValidateRange(2, 200)][int] $Grid = 40)
+    $target = [Drawing.Color]::FromName($Colour)
+    if (-not $target.IsKnownColor) { throw "Unknown fixture colour: $Colour" }
+    $matched = 0
+    for ($x = 0; $x -lt $Grid; $x++) { for ($y = 0; $y -lt $Grid; $y++) {
+        $pixel = $Bitmap.GetPixel([int]($x * ($Bitmap.Width - 1) / ($Grid - 1)), [int]($y * ($Bitmap.Height - 1) / ($Grid - 1)))
+        if ([Math]::Abs([int]$pixel.R - $target.R) -le 12 -and [Math]::Abs([int]$pixel.G - $target.G) -le 12 -and [Math]::Abs([int]$pixel.B - $target.B) -le 12) { $matched++ }
+    } }
+    return ($matched / [double]($Grid * $Grid))
+}
+
 # Parses "<ISO8601> <Level> [area] message" host-log lines; $null when the line is not one.
 function ConvertFrom-HostLogLine {
     param([string] $Line)
@@ -179,11 +193,11 @@ function Get-TraceFacts {
     return [pscustomobject]$facts
 }
 
-# Never a Pass or a Fail on its own: the question is whether the host answers like Explorer does, and the
-# client-side facts only show that the calls were accepted. The Baseline is the same probe run under Explorer.
+# Client-side facts alone cannot pass: require a clean Explorer comparison plus
+# both progress values and both overlays observed on the client's host button.
 # The trace is read while the host is alive, so a missing end record is expected and not a reason.
 function Get-TaskbarTransportVerdict {
-    param($Probe, $Trace, [bool] $TraceFailedInLog, $Baseline)
+    param($Probe, $Trace, [bool] $TraceFailedInLog, $Baseline, [string[]] $BadgeText = @())
     $reasons = @()
     if (-not $Probe -or $Probe.Lines -eq 0) { return [pscustomobject]@{ Verdict = 'Inconclusive'; Reason = 'the probe produced no log' } }
     if ($Probe.InitHr -and [Convert]::ToUInt32($Probe.InitHr.Substring(2), 16) -ne 0) {
@@ -192,6 +206,7 @@ function Get-TaskbarTransportVerdict {
     }
     if (-not $Probe.Readiness) { $reasons += 'the probe never received TaskbarButtonCreated' }
     if (-not $Probe.CleanEnd) { $reasons += 'the probe log has no end record' }
+    if ($Probe.SequencesEnded -lt 1 -or $Probe.NativeCalls -lt 1) { $reasons += 'no native sequence completed' }
     if ($Probe.FailedCalls -gt 0) { $reasons += ('{0} native calls returned a failure HRESULT' -f $Probe.FailedCalls) }
     if ($Probe.Deadlines -gt 0) { $reasons += ('{0} deadlines passed' -f $Probe.Deadlines) }
     if ($TraceFailedInLog) { $reasons += 'the host logged TaskbarTraceFailed' }
@@ -200,7 +215,6 @@ function Get-TaskbarTransportVerdict {
         elseif ($Trace.Messages -eq 0 -and $Probe.NativeCalls -gt 0) { $reasons += 'the host trace recorded no taskbar message during the probe run' }
     }
     else { $reasons += 'no host trace file' }
-    $matched = $false
     if ($Baseline) {
         $differs = @()
         if ([string]$Baseline.InitHr -ne [string]$Probe.InitHr) { $differs += 'HrInit result' }
@@ -208,13 +222,13 @@ function Get-TaskbarTransportVerdict {
         if ([int]$Baseline.NativeCalls -ne [int]$Probe.NativeCalls) { $differs += 'native call count' }
         if ([int]$Baseline.FailedCalls -ne [int]$Probe.FailedCalls) { $differs += 'failed call count' }
         if ([int]$Baseline.SequencesEnded -ne [int]$Probe.SequencesEnded) { $differs += 'completed sequences' }
-        if ($differs.Count) { $reasons += ('differs from the Explorer baseline in ' + ($differs -join ', ')) } else { $matched = $true }
+        if ($differs.Count) { $reasons += ('differs from the Explorer baseline in ' + ($differs -join ', ')) }
     }
     else { $reasons += 'no Explorer baseline from the coexistence run' }
-    if ($reasons.Count) { $text = ($reasons -join '; ') }
-    elseif ($matched) { $text = 'client-visible results (readiness, call count, HRESULTs) match the Explorer baseline and the host trace holds the messages it received; whether the host draws the progress and overlay on the button needs a person looking at the taskbar' }
-    else { $text = 'the run was clean' }
-    return [pscustomobject]@{ Verdict = 'Inconclusive'; Reason = $text }
+    $missing = @(@('17%', '61%', 'Taskbar probe warning', 'Taskbar probe information') | Where-Object { $BadgeText -notcontains $_ })
+    if ($missing.Count) { $reasons += ('button badge text was not observed through UI Automation: ' + ($missing -join ', ')) }
+    if ($reasons.Count) { return [pscustomobject]@{ Verdict = 'Inconclusive'; Reason = ($reasons -join '; ') } }
+    return [pscustomobject]@{ Verdict = 'Pass'; Reason = 'client-visible results match the Explorer baseline, the host trace contains received messages, and the probe button exposed both progress values and both overlay descriptions while active; see the paired screenshots and UIA trees' }
 }
 
 # Z-order helpers take the EnumWindows list (top to bottom) as objects with Handle and Visible.
@@ -249,14 +263,11 @@ function Set-PresetInSettingsText {
 # Everything the suite cannot settle. Reported as Skipped observations and listed in the report.
 function Get-StillManual {
     return @(
-        'S24.1 / S24.9 and issue #28: notification certificate trust, notification access and the switch need the real machine and its certificate store',
         'S27.4: radio control from an unpackaged process, DDC/CI brightness and the built-in panel need real hardware',
-        'S29.3: whether the taskbar button visibly draws progress and the overlay; the run compares the probe with an Explorer baseline and the host trace, but only looking at the taskbar settles it',
-        'S29.4: jump lists beyond the readable subset need real applications with their own jump lists',
-        'S30 / S31 / S14.4 judgement calls: whether thumbnails, menus and the two sample presets look right in the attached screenshots',
-        'A real second monitor and 150 % DPI: a VM has one virtual display and no supported way to change its scale unattended',
-        'The sign-in password if the guest is not set to sign in automatically',
-        'A week of daily use and the three open design questions'
+        'S12.1 / S12.2: real second-monitor hotplug and mixed 100 % / 150 % DPI on the intended graphics driver',
+        'S12.3: an actual exclusive-fullscreen game or presentation on the intended graphics driver',
+        'S22: physical audio/network endpoints and battery/AC transitions where the machine has a battery',
+        'Native sleep/resume and a week of daily use on the intended machine'
     )
 }
 

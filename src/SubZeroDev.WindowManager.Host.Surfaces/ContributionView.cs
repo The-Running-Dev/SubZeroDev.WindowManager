@@ -9,6 +9,7 @@ using SubZeroDev.WindowManager.Host.Surfaces.Controls;
 using SubZeroDev.WindowManager.Host.Theming;
 using SubZeroDev.WindowManager.Protocol;
 using Orientation = Microsoft.UI.Xaml.Controls.Orientation;
+using LogLevel = SubZeroDev.WindowManager.Host.Core.Diagnostics.LogLevel;
 
 namespace SubZeroDev.WindowManager.Host.Surfaces;
 
@@ -49,11 +50,14 @@ public sealed class ContributionView
     private readonly Dictionary<FrameworkElement, Action<InvocationSource>> _invokers = [];
     private readonly List<ElementNotice> _notices = [];
     private readonly ViewServices _services;
+    private readonly bool _traceInput = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+    private int _inputEvents;
     private readonly Dictionary<FrameworkElement, ThumbnailBinding> _thumbnails = [];
     private readonly Dictionary<FrameworkElement, HoverPopupController> _hovers = [];
     private Scope _root = new(null);
     private IReadOnlyDictionary<string, JsonNode?> _state = new Dictionary<string, JsonNode?>();
     private long _revision = -1;
+    private JsonObject? _backgroundContext;
 
     public static readonly TimeSpan NoticeDuration = TimeSpan.FromSeconds(4);
 
@@ -118,6 +122,25 @@ public sealed class ContributionView
 
     public IReadOnlyList<Control> InteractiveElements() => [.. Walk().Where(element => element is WmButton or WmToggle or WmSlider).Cast<Control>()];
 
+    /// <summary>The actual templated tree, after layout, for bounded native tray diagnosis.</summary>
+    internal string DescribeVisualTree()
+    {
+        var buttons = new List<string>();
+        void Visit(DependencyObject node)
+        {
+            if (node is WmButton button)
+            {
+                buttons.Add($"{AutomationProperties.GetName(button)}:{button.ActualWidth}x{button.ActualHeight}:visible={button.Visibility}");
+            }
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                Visit(VisualTreeHelper.GetChild(node, i));
+            }
+        }
+        Visit(Root);
+        return $"root={Root.ActualWidth}x{Root.ActualHeight} attached={Root.XamlRoot is not null} actual=[{string.Join(';', buttons)}] logical=[{string.Join(';', InteractiveElements().Select(control => $"{AutomationProperties.GetName(control)}:{control.ActualWidth}x{control.ActualHeight}:attached={control.XamlRoot is not null}"))}]";
+    }
+
     /// <summary>What the view knows about an element it built: its style key, item key and icon source.</summary>
     public ElementInfo? InfoOf(FrameworkElement element) => _info.GetValueOrDefault(element);
 
@@ -132,6 +155,18 @@ public sealed class ContributionView
 
     /// <summary>The first element with <paramref name="elementId"/>, in tree order.</summary>
     public FrameworkElement? Find(string elementId) => Walk().FirstOrDefault(element => element.Name == elementId);
+
+    /// <summary>A desktop panel's unused area belongs to its sole contribution, when that view declares a root context action.</summary>
+    public bool InvokeBackgroundContext(InvocationSource source)
+    {
+        if (_backgroundContext is null || Root.Content is not Control control || Reason is not null)
+        {
+            return false;
+        }
+
+        Act(control, _root, _backgroundContext, ElementEventKind.Invoked, null, source);
+        return true;
+    }
 
     /// <summary>Shows <paramref name="snapshot"/>; <paramref name="restyle"/> rebuilds even at the same revision.</summary>
     public void Render(InstanceSnapshot? snapshot, bool restyle = false)
@@ -171,6 +206,7 @@ public sealed class ContributionView
             Reset();
             _revision = revision;
             Root.Content = Build(view, _root);
+            _backgroundContext = view["contextAction"] as JsonObject;
             if (!wasLive)
             {
                 LiveSinceUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -199,6 +235,7 @@ public sealed class ContributionView
         _info.Clear();
         _lists.Clear();
         _invokers.Clear();
+        _backgroundContext = null;
         _root = new Scope(null);
         Reason = null;
     }
@@ -347,6 +384,11 @@ public sealed class ContributionView
                 break;
             case "button":
                 var button = new WmButton();
+                if (_traceInput)
+                {
+                    button.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => TraceInput(button, "Pressed")), true);
+                    button.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => TraceInput(button, "Released")), true);
+                }
                 Bind(props["label"], scope, value => button.Label = AsString(value));
                 Bind(props["icon"], scope, value => SetIcon(button, info, value, ButtonIconPx,
                     (name, image) => (button.IconName, button.Icon) = (name, image)));
@@ -750,6 +792,7 @@ public sealed class ContributionView
     private void Act(Control control, Scope scope, JsonObject? action, ElementEventKind kind, JsonNode? toggled,
         InvocationSource? source = null)
     {
+        TraceInput(control, "Act");
         if (action is null)
         {
             return;
@@ -792,6 +835,14 @@ public sealed class ContributionView
         }
 
         _ = ReportAsync(control, elementId, pending);
+    }
+
+    private void TraceInput(Control control, string phase)
+    {
+        if (_traceInput && ++_inputEvents <= 64)
+        {
+            _services.Log?.Write(LogLevel.Info, "surfaces", $"NativeButtonInput plugin={PluginId} element={control.Name} name={AutomationProperties.GetName(control)} phase={phase}");
+        }
     }
 
     private async Task<Outcome> InvokeAsync(string commandId, JsonObject? args, InvocationSource source)

@@ -11,11 +11,13 @@ internal sealed class TaskbarTrace : IDisposable
     internal const int MaximumEvents = 2048;
     internal const int MaximumPayload = 256;
     internal const int MaximumDistinctOther = 256;
+    internal const int MaximumTrayResults = 256;
     private readonly Channel<object> _events = Channel.CreateBounded<object>(MaximumEvents + 4);
     private readonly Task _writer;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> _otherSeen = new();
     private int _seen;
     private int _disposed;
+    private int _trayResults;
 
     internal TaskbarTrace(TextWriter output, string windowClass, Action<string> log)
     {
@@ -94,6 +96,22 @@ internal sealed class TaskbarTrace : IDisposable
     {
         type = "window", utc = DateTimeOffset.UtcNow, receiver = $"0x{window:X}", windowClass,
     });
+
+    // Admission evidence complements the raw wire sample: a received message may
+    // be rejected before it ever becomes an icon. Keep this separately bounded.
+    internal void TrayResult(uint message, string key, nint owner, string tooltip, string disposition, int icons)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || Interlocked.Increment(ref _trayResults) > MaximumTrayResults)
+        {
+            return;
+        }
+
+        _events.Writer.TryWrite(new
+        {
+            type = "tray-result", utc = DateTimeOffset.UtcNow, message, key,
+            owner = $"0x{owner:X}", tooltip, disposition, icons,
+        });
+    }
 
     // Called on the tray thread. A repeated message is a separate sample, unlike the ordinary warning log.
     // A message outside the eligible set is recorded once per distinct id (no repeats, no payload), so the trace shows

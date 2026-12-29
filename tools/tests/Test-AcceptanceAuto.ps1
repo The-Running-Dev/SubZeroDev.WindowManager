@@ -1,5 +1,6 @@
 # Unit-tests the pure decision logic of the scripted VM acceptance suite and statically checks the
-# scripts. Touches no desktop, registry, process or input, so it is safe on any machine and in CI.
+# scripts. Changes no desktop, registry, process or input; reads the caller's own
+# Windows logon identity and confines fixture file changes to temporary folders.
 # Run with Windows PowerShell 5.1 and with PowerShell 7.
 [CmdletBinding()]
 param()
@@ -9,6 +10,12 @@ $tools = Join-Path $repo 'tools'
 $modules = Join-Path $tools 'acceptance'
 $files = @(
     (Join-Path $modules 'Logic.ps1'), (Join-Path $modules 'Common.ps1'), (Join-Path $modules 'Probes.ps1'),
+    (Join-Path $modules 'Extended.ps1'), (Join-Path $modules 'Notifications.ps1'),
+    (Join-Path $modules 'Recovery.ps1'),
+    (Join-Path $modules 'Lifetimes.ps1'),
+    (Join-Path $modules 'Tray.ps1'),
+    (Join-Path $modules 'FreshSignIn.ps1'),
+    (Join-Path $modules 'Power.ps1'),
     (Join-Path $tools 'Invoke-AcceptanceAuto.ps1')
 )
 
@@ -49,7 +56,7 @@ foreach ($file in $files) {
     $modern = @($tokens | Where-Object { @('AndAnd', 'OrOr', 'QuestionQuestion', 'QuestionQuestionEquals', 'QuestionDot', 'QuestionMark', 'QuestionLBracket') -contains $_.Kind.ToString() })
     if ($modern.Count) { throw "$file uses PowerShell 7-only syntax ($($modern[0].Kind) at line $($modern[0].Extent.StartLineNumber)); the guest runs Windows PowerShell 5.1." }
 }
-Pass 'all four scripts parse and avoid PowerShell 7-only operators.'
+Pass 'all acceptance scripts parse and avoid PowerShell 7-only operators.'
 
 $defined = @{}
 foreach ($file in $files) {
@@ -68,6 +75,189 @@ foreach ($file in $files) {
 }
 if ($unknown.Count) { throw ("Commands that are neither defined nor installed:`n" + ($unknown -join "`n")) }
 Pass 'every command the scripts call is defined in them or installed.'
+
+& {
+    $stop = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-WindowManager' }, $true)
+    Invoke-Expression $stop.Extent.Text
+    function Release-AcceptanceShellRuntime { $script:shutdownEvents += 'release:Runtime' }
+    $script:shutdownEvents = @()
+    $script:stopped = @{}
+    $script:respawned = $false
+    function Get-Process {
+        param([string[]]$Name)
+        Assert-Equal $Name.Count 1 'Guardian and host must be stopped separately'
+        if ($Name[0] -eq 'SubZeroDev.WindowManager') {
+            Assert-True ($script:shutdownEvents -contains 'wait:Host') 'Host has fully exited before Guardian enumeration, preventing its delayed Guardian relaunch'
+        }
+        if ($script:stopped.ContainsKey($Name[0])) {
+            if ($Name[0] -eq 'SubZeroDev.WindowManager' -and $script:stopped.ContainsKey('SubZeroDev.WindowManager.Host') -and -not $script:respawned) {
+                # The host relaunched Guardian while its own shutdown was pending.
+                $script:respawned = $true
+                $replacement = [pscustomobject]@{ Id=43 }
+                $replacement | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $script:shutdownEvents += 'wait:Replacement'; return $true }
+                return $replacement
+            }
+            return
+        }
+        $process = [pscustomobject]@{ Id=$(if ($Name[0] -eq 'SubZeroDev.WindowManager') { 41 } else { 42 }); Name=$Name[0] }
+        $process | Add-Member ScriptMethod WaitForExit {
+            param($Milliseconds)
+            $script:shutdownEvents += $(if ($this.Id -eq 41) { 'wait:Guardian' } else { 'wait:Host' })
+            $script:stopped[$this.Name] = $true
+            return $true
+        }
+        $process
+    }
+    function Stop-Process { param($Id,[switch]$Force) $script:shutdownEvents += "stop:$Id" }
+    Stop-WindowManager
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:42,wait:Host,stop:41,wait:Guardian,stop:43,wait:Replacement,release:Runtime' 'shutdown drains a Guardian relaunched by the dying host before releasing the application broker'
+    $script:shutdownEvents = @()
+    $script:stopped = @{}
+    $script:respawned = $false
+    Stop-WindowManager -PreserveShellRuntime
+    Assert-Equal ($script:shutdownEvents -join ',') 'stop:42,wait:Host,stop:41,wait:Guardian,stop:43,wait:Replacement' 'a fixture restart drains both peers while retaining the Windows application broker'
+}
+Pass 'actual shutdown entry point waits for both peers and drains a late Guardian relaunch.'
+
+& {
+    $restart = $asts[(Join-Path $modules 'Extended.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Restart-AcceptanceShell' }, $true)
+    Invoke-Expression $restart.Extent.Text
+    $script:preservedRestartRuntime = $false
+    $script:Acc = [pscustomobject]@{ Results = $bare; Exe = 'fixture.exe'; Install = $bare }
+    function Stop-WindowManager { param([switch]$PreserveShellRuntime) $script:preservedRestartRuntime = [bool]$PreserveShellRuntime }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+        Assert-True $script:preservedRestartRuntime 'replacement restart retains the application broker before launching Guardian'
+        $process = [pscustomobject]@{ ExitCode = 0 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $false }
+        $process
+    }
+    function Start-WindowManager { [pscustomobject]@{ Ready = $true } }
+    function Wait-AcceptanceInitialViews { param($TimeoutMs) $true }
+    function Get-Process { param($Name) }
+    $previousTrace = $env:SUBZERODEV_WM_TASKBAR_TRACE
+    try { Restart-AcceptanceShell }
+    finally { $env:SUBZERODEV_WM_TASKBAR_TRACE = $previousTrace }
+}
+Pass 'actual fixture restart preserves the broker while final shutdown still releases it.'
+
+& {
+    $abort = $asts[(Join-Path $tools 'Invoke-AcceptanceAuto.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-AbortRun' }, $true)
+    Invoke-Expression $abort.Extent.Text
+    function Initialize-Acceptance { param($Install,$Results,$Stage) }
+    function Invoke-Guardian {
+        param($Arguments,$Label)
+        Assert-Equal ($Arguments -join ' ') '--shell off' 'abort unregisters the shell'
+        $script:abortEvents += 'off'
+        [pscustomobject]@{ ExitCode=$script:abortExit }
+    }
+    function Stop-WindowManager { $script:abortEvents += 'stop' }
+    function Restore-AcceptanceDesktopLayout { $script:abortEvents += 'layout' }
+    function Remove-ResumeTask { }
+    function Remove-TaskbarTraceVariable { }
+    function Read-State { }
+    function Save-State { param($State) throw 'No state was returned.' }
+    foreach ($exit in 0,4) {
+        $script:abortExit=$exit; $script:abortEvents=@(); $failed=$false
+        try { Invoke-AbortRun } catch { $failed=$true }
+        Assert-Equal $failed ($exit -ne 0) 'abort rejects failed unregistration'
+        Assert-Equal ($script:abortEvents -join ',') $(if ($exit -eq 0) { 'off,stop,layout' } else { 'off' }) 'abort releases the runtime only after successful unregistration'
+    }
+}
+Pass 'actual abort unregisters before runtime release and stops if unregistration fails.'
+
+# Exercise the actual fixture setup and rollback on isolated files. No native
+# input or host is involved, and an existing layout must survive byte for byte.
+. (Join-Path $modules 'Extended.ps1')
+. (Join-Path $modules 'Logic.ps1')
+$script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+# Exercise the measurement entry point with controlled process counters. In
+# particular, extra vCPUs must never turn a busy notification worker into a pass.
+& {
+    $script:idleCall = 0
+    $script:idleMode = 'Quiet'
+    $script:idleRecords = New-Object Collections.Generic.List[object]
+    $idleRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-idle-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($idleRoot) | Out-Null
+    $script:Acc = [pscustomobject]@{ Results=$idleRoot; Stage='unit' }
+    function Close-OpenPopups { }
+    function Stop-Fixtures { }
+    function Move-MouseTo { param($X,$Y) }
+    function Start-Sleep { param($Seconds) }
+    function Get-Process {
+        $script:idleCall++
+        $pidValue = if ($script:idleMode -eq 'Restarted') { $script:idleCall } else { 42 }
+        $cpu = if ($script:idleMode -eq 'Busy') { 100.0 * $script:idleCall } else { 0.0 }
+        $name = if ($script:idleMode -eq 'Missing') { 'SubZeroDev.WindowManager.Host.App' } else { 'SubZeroDev.WindowManager.Plugins.Notifications' }
+        [pscustomobject]@{ Id=$pidValue; ProcessName=$name; TotalProcessorTime=[TimeSpan]::FromSeconds($cpu) }
+    }
+    function Add-Observation {
+        param($Gate,$Check,$Verdict,$Detail,$Evidence)
+        $script:idleRecords.Add([pscustomobject]@{ Verdict=$Verdict; Detail=$Detail })
+    }
+    try {
+        foreach ($mode in 'Quiet','Busy','Missing','Restarted') {
+            $script:idleMode = $mode
+            $script:idleCall = 0
+            $script:idleRecords.Clear()
+            Invoke-ProbeIdleCpu
+            Assert-Equal $script:idleRecords.Count 3 'three consecutive idle windows'
+            $expected = if ($mode -eq 'Quiet') { 'Pass' } else { 'Fail' }
+            foreach ($record in $script:idleRecords) { Assert-Equal $record.Verdict $expected ('idle ' + $mode) }
+        }
+    } finally { Remove-Item -LiteralPath $idleRoot -Recurse -Force }
+}
+Pass 'idle measurement rejects a busy, missing or restarted notification worker without vCPU normalization.'
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-layout-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'layouts')) | Out-Null
+[IO.Directory]::CreateDirectory((Join-Path $fixtureRoot 'results')) | Out-Null
+$script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+$script:Acc = [pscustomobject]@{ DataRoot=$fixtureRoot; Install=$repo; Results=(Join-Path $fixtureRoot 'results') }
+$layoutPath = Join-Path $fixtureRoot 'layouts/subzerodev.default.json'
+try {
+    Set-AcceptanceDesktopLayout
+    $fixture = Get-Content -LiteralPath $layoutPath -Raw | ConvertFrom-Json
+    Assert-Equal $fixture.id 'subzerodev.default' 'fixture overrides the actually selected default layout'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.desktop-icons') 'fixture includes desktop icons'
+    Assert-True (Test-LayoutPlacesPlugin ([IO.File]::ReadAllText($layoutPath)) 'subzerodev.running-windows') 'fixture preserves the replacement taskbar'
+    Restore-AcceptanceDesktopLayout
+    Assert-True (-not (Test-Path -LiteralPath $layoutPath)) 'a previously absent default is absent after rollback'
+    $original = [byte[]]@(123,32,34,111,119,110,101,114,34,58,34,98,101,110,34,125,10)
+    [IO.File]::WriteAllBytes($layoutPath, $original)
+    Set-AcceptanceDesktopLayout
+    $rejected = $false
+    try { Set-AcceptanceDesktopLayout } catch { $rejected = $_.Exception.Message -like '*not been restored*' }
+    Assert-True $rejected 'fixture refuses to overwrite an outstanding restoration record'
+    Restore-AcceptanceDesktopLayout
+    Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layoutPath))) ([Convert]::ToBase64String($original)) 'original saved layout is restored byte for byte'
+} finally { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+Pass 'the real desktop fixture selects the active layout, preserves the taskbar and restores absent/existing layouts.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    $probeRoot = Join-Path ([IO.Path]::GetTempPath()) ('wm-fallback-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($probeRoot) | Out-Null
+    $script:Acc = [pscustomobject]@{ DataRoot=$probeRoot }
+    $settingsPath = Join-Path $probeRoot 'settings.json'
+    $settingsBefore = '{"schemaVersion":1,"plugins":{"subzerodev.switcher":{"enabled":true}}}'
+    [IO.File]::WriteAllText($settingsPath, $settingsBefore)
+    $script:RestartStates = @()
+    function Restart-AcceptanceShell {
+        $script:RestartStates += (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).plugins.'subzerodev.switcher'.enabled
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition) $true }
+    function Start-FixtureWindow { throw 'fixture-failure-sentinel' }
+    function Stop-Fixtures { }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail) }
+    try {
+        $failed = $false
+        try { Invoke-ProbeSwitcherFallback } catch { $failed = $_.Exception.Message -eq 'fixture-failure-sentinel' }
+        Assert-True $failed 'fixture failure propagates instead of passing fallback'
+        Assert-Equal ($script:RestartStates -join ',') 'False,True' 'actual fallback entry point restarts after disabling and restoring settings'
+        Assert-Equal ([IO.File]::ReadAllText($settingsPath)) $settingsBefore 'fallback restores exact settings even when a native fixture fails'
+    } finally { Remove-Item -LiteralPath $probeRoot -Recurse -Force }
+}
+Pass 'fallback entry point applies enablement through restarts and restores settings on failure.'
 
 foreach ($file in $files) {
     $text = [IO.File]::ReadAllText($file)
@@ -163,10 +353,10 @@ foreach ($name in 'Coexistence', 'WinX', 'Hover', 'AltTab', 'Desktop', 'Explorer
 Pass 'every scripted gate maps onto a -Test value the manual runner accepts.'
 
 $still = @(Get-StillManual)
-foreach ($needle in 'S24.1', 'S27.4', 'S29.3', 'S29.4', 'S30 / S31', '150 %', 'password', 'week of daily use') {
+foreach ($needle in 'S27.4', 'S12.1 / S12.2', '150 %', 'S12.3', 'S22', 'sleep/resume', 'week of daily use') {
     Assert-True (@($still | Where-Object { $_ -like "*$needle*" }).Count -ge 1) "still-manual list mentions $needle"
 }
-Pass 'the still-manual list names every item a script cannot settle.'
+Pass 'the still-manual list names physical-device and sustained-use coverage; VM failures remain in their observed rows.'
 
 $probeLog = @(
     '2026-11-07T10:00:00.000Z qpc=1 run=0 TaskbarButtonCreated-received hwnd=0x1',
@@ -232,14 +422,240 @@ Pass 'Get-TraceFacts reads the host trace, live or finished.'
 $baseline = [pscustomobject]@{ Readiness = $true; NativeCalls = 2; FailedCalls = 0; SequencesEnded = 1 }
 $ok = Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline $baseline
 Assert-Equal $ok.Verdict 'Inconclusive' 'the transport verdict is never a Pass on its own'
-Assert-True ($ok.Reason -match 'match the Explorer baseline') 'a matching baseline is stated'
+Assert-True ($ok.Reason -match 'button badge text was not observed') 'a matching baseline alone cannot prove badges'
 $mismatch = Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline ([pscustomobject]@{ Readiness = $true; NativeCalls = 10; FailedCalls = 0; SequencesEnded = 1 })
 Assert-True ($mismatch.Reason -match 'differs from the Explorer baseline in native call count') 'a baseline mismatch is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $null -TraceFailedInLog $false -Baseline $baseline).Reason -match 'no host trace file') 'a missing trace is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $true -Baseline $baseline).Reason -match 'TaskbarTraceFailed') 'a failed trace start is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $probe -Trace $live -TraceFailedInLog $false -Baseline $null).Reason -match 'no Explorer baseline') 'a missing baseline is named'
 Assert-True ((Get-TaskbarTransportVerdict -Probe $empty -Trace $live -TraceFailedInLog $false -Baseline $baseline).Reason -match 'no log') 'an empty probe log is named'
-Pass 'Get-TaskbarTransportVerdict never passes and names every reason.'
+$badges = @('17%', '61%', 'Taskbar probe warning', 'Taskbar probe information')
+Assert-Equal (Get-TaskbarTransportVerdict -Probe $probe -Trace $live -Baseline $baseline -BadgeText $badges).Verdict 'Pass' 'native comparison and observed badges'
+foreach ($missingBadge in $badges) {
+    Assert-Equal (Get-TaskbarTransportVerdict -Probe $probe -Trace $live -Baseline $baseline -BadgeText @($badges | Where-Object { $_ -ne $missingBadge })).Verdict 'Inconclusive' "missing $missingBadge"
+}
+$unclean = Get-TaskbarProbeFacts -Lines @($probeLog | Where-Object { $_ -notmatch ' run=1 end ' })
+Assert-Equal (Get-TaskbarTransportVerdict -Probe $unclean -Trace $live -Baseline $baseline -BadgeText $badges).Verdict 'Inconclusive' 'visible badges do not excuse missing cleanup'
+Pass 'Taskbar acceptance requires native comparison, cleanup, trace and every observed badge.'
+
+# Real bitmap pixels: borders, a stale first frame and unrelated colours cannot
+# stand in for the known fixture paint or its subsequent repaint.
+Add-Type -AssemblyName System.Drawing
+$bitmap = New-Object Drawing.Bitmap 160, 100
+$graphics = [Drawing.Graphics]::FromImage($bitmap)
+try {
+    $graphics.Clear([Drawing.Color]::Black)
+    $graphics.DrawRectangle([Drawing.Pens]::White, 0, 0, 159, 99)
+    Assert-Equal (Get-BitmapColourRatio $bitmap 'Plum') 0 'empty bordered popup is not a thumbnail'
+    $graphics.FillRectangle([Drawing.Brushes]::Plum, 20, 20, 120, 60)
+    Assert-True ((Get-BitmapColourRatio $bitmap 'Plum') -ge 0.05) 'fixture paint is detected'
+    Assert-Equal (Get-BitmapColourRatio $bitmap 'DeepSkyBlue') 0 'stale frame is not an update'
+    $graphics.Clear([Drawing.Color]::DeepSkyBlue)
+    Assert-True ((Get-BitmapColourRatio $bitmap 'DeepSkyBlue') -ge 0.05 -and (Get-BitmapColourRatio $bitmap 'Plum') -lt 0.01) 'source repaint replaces old paint'
+}
+finally { $graphics.Dispose(); $bitmap.Dispose() }
+Pass 'Thumbnail checks reject empty and stale frames.'
+
+# Capture coexistence only after the workers have had the stability wait to start.
+# Boundary mocks ensure this entry-point test never touches the real desktop.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $script:Soaked = $false
+    $script:Captured = 0
+    $script:PanelVerdict = ''
+    function Start-WindowManager { @{ Ready = $true; Since = [DateTimeOffset]::UtcNow } }
+    function Get-Process { param($Name, $ErrorAction) @{ Id = 1 } }
+    function Get-HostProcessIds { 7 }
+    function Start-Sleep { param($Seconds) $script:Soaked = $true }
+    function Get-HostWindows {
+        Assert-True $script:Soaked 'host windows are inspected after the stability wait'
+        @{ Title = 'SubZeroDev.WindowManager panel' }
+    }
+    function Save-Screen {
+        Assert-True $script:Soaked 'screenshot is captured after the stability wait'
+        $script:Captured++
+        'mock.png'
+    }
+    function Save-WindowDump { 'mock.json' }
+    function Get-HostProblems { param($Since) @() }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+        if ($Check -eq 'panels-visible') { $script:PanelVerdict = $Verdict }
+    }
+    Assert-True (Invoke-ProbeCoexistence -SoakSeconds 30) 'coexistence entry point completes'
+    Assert-Equal $script:Captured 1 'one settled screenshot'
+    Assert-Equal $script:PanelVerdict 'Inconclusive' 'capture timing does not turn an unreviewed picture into a pass'
+}
+Pass 'Coexistence entry point captures appearance after its stability wait.'
+
+# Run the taskbar probe entry point with process/window/UIA boundaries mocked.
+# A console window enumerates before the actual GUI window, reproducing r16's
+# missing shutdown record when the class filter is removed. No native input runs.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $badgeFunction = $asts[(Join-Path $modules 'Common.ps1')].FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-TaskbarProbeBadgeText' }, $true)[0]
+    . ([scriptblock]::Create($badgeFunction.Extent.Text))
+    function Get-UiaItems {
+        @(
+            [pscustomobject]@{ Type = 'Button'; Name = 'Taskbar probe | F5 repeat'; Left = 10; Top = 10; Right = 110; Bottom = 40 },
+            [pscustomobject]@{ Type = 'Text'; Name = '17%'; Left = 80; Top = 10; Right = 100; Bottom = 20 },
+            [pscustomobject]@{ Type = 'Text'; Name = '61%'; Left = 180; Top = 10; Right = 200; Bottom = 20 }
+        )
+    }
+    Assert-Equal (@(Get-TaskbarProbeBadgeText 5) -join ',') '17%' 'another button percentage does not count'
+    Add-Type -TypeDefinition 'public static class WmAcc { public static long Closed, Posted; public static uint ShellOwner; public static uint ShellProcess() { return ShellOwner; } public static void Close(long handle) { Closed = handle; } public static void PostKey(long handle, int key) { Posted = handle; } }'
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-probe-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'mock'; }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    try {
+        [IO.File]::WriteAllText((Join-Path $scratch 'TaskbarProbe.exe'), 'mock')
+        [IO.File]::WriteAllText((Join-Path $scratch 'trace'), 'mock')
+        [IO.File]::WriteAllText((Join-Path $scratch 'taskbar-baseline.json'), ($probe | ConvertTo-Json))
+        function Start-Process {
+            $p = [pscustomobject]@{ Id = 7 }
+            $p | Add-Member ScriptMethod WaitForExit { param($Milliseconds) return $true }
+            return $p
+        }
+        function Get-TopWindows { param($ProcessId, $ClassName)
+            @([pscustomobject]@{ Handle = 99; ClassName = 'ConsoleWindowClass' }, [pscustomobject]@{ Handle = 42; ClassName = 'SubZeroDev.TaskbarProbe' }) | Where-Object { -not $ClassName -or $_.ClassName -eq $ClassName }
+        }
+        function Wait-Until { param($TimeoutMs, $PollMs, $Condition) & $Condition }
+        function Read-SharedLines { param($Path)
+            if ($Path -eq (Join-Path $scratch 'trace')) { return $traceLines }
+            if ([WmAcc]::Closed -eq 42) { return $probeLog }
+            return @($probeLog | Where-Object { $_ -notmatch ' run=1 end ' })
+        }
+        function Get-Stamp { 'stamp' }
+        function Get-HostWindows { [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel 1' } }
+        function Get-TaskbarProbeBadgeText { $badges }
+        function Save-Screen { 'mock.png' }
+        function Save-UiaDump { 'mock-uia.json' }
+        $script:TraceFailure = $false
+        function Get-Process { param($Name, $ErrorAction) [pscustomobject]@{ StartTime = [datetime]'2026-12-19T17:20:00Z' } }
+        function Get-HostLogLines { param($Since)
+            Assert-Equal $Since ([DateTimeOffset][datetime]'2026-12-19T17:20:00Z') 'trace failures are scoped to this host lifetime'
+            if ($script:TraceFailure) { [pscustomobject]@{ Message = 'TaskbarTraceFailed: There is not enough space on the disk.' } }
+        }
+        function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+            Assert-Equal $Verdict $(if ($script:TraceFailure) { 'Inconclusive' } else { 'Pass' }) "taskbar entry point: $Detail"
+            Assert-Equal @($Evidence).Count 11 'log, final screenshot, four paired badge captures and trace'
+        }
+        Invoke-ProbeTaskbarTransport -Mode Host -TracePath (Join-Path $scratch 'trace')
+        Assert-Equal ([WmAcc]::Closed) 42 'close the GUI window, not the console'
+        $script:TraceFailure = $true
+        Invoke-ProbeTaskbarTransport -Mode Host -TracePath (Join-Path $scratch 'trace')
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Taskbar entry point selects the native GUI window and records badges before closing.'
+
+# Run the jump-list entry point against mocked OS boundaries. A committed list
+# without a fresh receipt must fail; neither an existing file nor UI text suffices.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-jumplist-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install = $scratch; Results = $scratch; Stage = 'replacement-run'; Fixtures = (New-Object Collections.ArrayList) }
+    $script:JumpLaunch = $false
+    $script:JumpLayout = 0
+    function Start-Process {
+        param($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle)
+        Assert-True ($WindowStyle -ne 'Hidden') 'native jump-list window must be visible'
+        Assert-True ($ArgumentList -match '^--jump-list "([^"]+)" "([^"]+)" "SubZeroDev.Acceptance.JumpList\.[a-f0-9]+"$') 'unique jump-list fixture arguments'
+        $script:JumpReceipt = $Matches[2]
+        $p = [pscustomobject]@{ Id = 7; HasExited = $true }
+        return $p
+    }
+    function Get-TopWindows { param($ProcessId, $ClassName)
+        Assert-Equal $ClassName 'SubZeroDev.JumpListProbe' 'select the native jump-list window'
+        [pscustomobject]@{ Handle = 42 }
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition) & $Condition }
+    function Read-SharedLines { param($Path) 'native-jump-list commit=0x0 window-identity=0x00000000 pid=7' }
+    function Get-HostWindows { [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel' } }
+    function Get-UiaItems { param($Handle)
+        [pscustomobject]@{Name='WM-ACC-JUMPLIST'; Type='ToolTip'; AutomationId=''; Enabled=$true; Left=1;Top=1;Right=20;Bottom=20;Layout=$script:JumpLayout}
+        [pscustomobject]@{Name='WM-ACC-JUMPLIST'; Type='Button'; AutomationId='window'; Enabled=$true; Left=1;Top=1;Right=20;Bottom=20;Layout=$script:JumpLayout}
+    }
+    function Find-UiaItem { param($Handle, $NameLike)
+        $script:JumpName = $NameLike
+        [pscustomobject]@{ Name = $NameLike }
+    }
+    function Get-Center { param($Item)
+        if ($Item.Name -like '*WM-ACC-JUMPLIST*') {
+            Assert-Equal $Item.Type 'Button' 'jump-list lookup excludes same-name tooltips'
+            Assert-Equal $Item.AutomationId 'window' 'jump-list targets the real running-window button'
+            Assert-Equal $Item.Layout $script:JumpLayout 'each right click refreshes the button after popup dismissal'
+        }
+        [pscustomobject]@{ X = 100; Y = 200 }
+    }
+    function Click-At { param($X, $Y, [switch]$Right)
+        if (-not $Right -and $script:JumpLaunch) {
+            $targetReceipt = if ($script:JumpName -eq 'WM-ACC custom destination') { $script:JumpReceipt + '.category' } else { $script:JumpReceipt }
+            [IO.File]::WriteAllText($targetReceipt, 'native jump-list entry launched')
+        }
+    }
+    function Close-OpenPopups { $script:JumpLayout++ }
+    function Wait-PopupOpen { param($TimeoutMs) [pscustomobject]@{ Handle = 9 } }
+    function Save-Screen { 'jump.png' }
+    function Save-UiaDump { 'jump.json' }
+    function Get-Process { param($Name, $ErrorAction) }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence)
+        Assert-Equal $Verdict $(if ($script:JumpLaunch) { 'Pass' } else { 'Fail' }) 'fresh launch receipt required'
+        Assert-Equal @($Evidence).Count 4 'native log, UIA, screenshot and receipt retained'
+    }
+    try {
+        Invoke-ProbeJumpListEvidence
+        $script:JumpLaunch = $true
+        Invoke-ProbeJumpListEvidence
+    } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Jump-list entry point requires a fresh native launch receipt after the real menu click.'
+
+# Exercise hover timing and repaint decisions through the actual probe, with no
+# windows or input on the development desktop. The first frame is deliberately blank.
+& {
+    . (Join-Path $modules 'Probes.ps1')
+    function Start-FixtureWindow { [pscustomobject]@{ Handle = 42; Title = 'fixture' } }
+    function Start-Sleep { param($Seconds, $Milliseconds) }
+    function Stop-Fixtures { }
+    function Find-UiaItem { [pscustomobject]@{ Left = 10; Top = 10; Right = 110; Bottom = 40 } }
+    function Get-Center { [pscustomobject]@{ X = 60; Y = 25 } }
+    function Move-MouseTo { $script:Moves++ }
+    function Get-HostWindows {
+        [pscustomobject]@{ Handle = 5; Title = 'SubZeroDev.WindowManager panel 1'; Left = 0; Top = 700 }
+        if ($script:Moves -ge 3 -and $script:Moves -lt 5) { [pscustomobject]@{ Handle = 6; Title = 'preview' } }
+    }
+    function Wait-Until { param($TimeoutMs, $PollMs, $Condition)
+        for ($poll = 0; $poll -lt 3; $poll++) { $result = & $Condition; if ($result) { return $result } }
+    }
+    function Get-RegionColourRatio { param($Window, $Colour)
+        if ([WmAcc]::Posted -eq 0) {
+            $script:PaintPolls++
+            if ($script:PaintPolls -gt 1 -and $Colour -eq 'Plum') { return 0.2 }
+        }
+        elseif ($script:Repaint -and $Colour -eq 'DeepSkyBlue') { return 0.2 }
+        elseif (-not $script:Repaint -and $Colour -eq 'Plum') { return 0.2 }
+        return 0
+    }
+    function Save-Screen { 'mock.png' }
+    function Add-Observation { param($Gate, $Check, $Verdict, $Detail, $Evidence) $script:Observed[$Check] = $Verdict }
+    foreach ($repaint in @($true, $false)) {
+        $script:Repaint = $repaint; $script:Moves = 0; $script:PaintPolls = 0; $script:Observed = @{}; [WmAcc]::Posted = 0
+        Invoke-ProbeHover
+        Assert-True ($script:PaintPolls -ge 2) 'hover waits past the initial blank frame'
+        Assert-Equal $script:Observed['preview-shows-live-picture'] 'Pass' 'painted frame is required'
+        Assert-Equal $script:Observed['preview-updates-while-open'] $(if ($repaint) { 'Pass' } else { 'Fail' }) 'stale thumbnail must fail'
+        Assert-Equal $script:Observed['preview-closes'] 'Pass' 'pointer exit closes preview'
+    }
+    function Start-FixtureWindow { throw 'simulated capture failure' }
+    function Send-KeyUp { param($Name) $script:Released = $Name }
+    $script:Released = ''
+    try { Invoke-ProbeAltTab; throw 'expected simulated failure' }
+    catch { Assert-Equal $_.Exception.Message 'simulated capture failure' 'original failure is preserved' }
+    Assert-Equal $script:Released 'ALT' 'Alt is released after a probe error'
+}
+Pass 'Hover entry point waits for paint, rejects stale content and Alt+Tab releases its modifier on error.'
 
 $wins = @(
     [pscustomobject]@{ Handle = 10; Visible = $true }, [pscustomobject]@{ Handle = 20; Visible = $true },
@@ -313,3 +729,436 @@ Assert-Equal $top.X ([int](($wa.Left + $wa.Right) / 2)) 'a window on top is clic
 $covering = New-Win 9 0 0 2000 2000
 Assert-True ((Get-ClickablePoint -Window $wb -Windows @($covering, $wb)) -eq $null) 'a fully covered title bar gives no point'
 Pass 'Get-ClickablePoint avoids windows above the target.'
+
+# Exercise every recovery entry point against isolated files and mocked native
+# boundaries. The production probe still uses real commands, input and ownership.
+& {
+    . (Join-Path $modules 'Recovery.ps1')
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('wm-recovery-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($directory) | Out-Null
+    $script:Acc = [pscustomobject]@{ DataRoot=$directory; Results=$directory; Install=$directory; Exe='fixture.exe' }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    $path = Join-Path $directory 'settings.json'
+    $bytes = [Text.Encoding]::UTF8.GetBytes("{`r`n  `"schemaVersion`": 1, `"activePreset`": `"subzerodev.default`"`r`n}")
+    $before = $env:SUBZERODEV_WM_HOST_EXE
+    function Wait-Until { param($Condition,$TimeoutMs,$PollMs) & $Condition }
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'recovery fixtures retain the registered shell runtime between Guardian starts'
+        $script:Live=$false
+    }
+    function Start-RecoveryGuardian {
+        $script:Live=$true; $script:Shell=$false
+        $p = [pscustomobject]@{ Id=42; ExitCode=0 }
+        $p | Add-Member ScriptMethod WaitForExit { param($Ms) return $true }
+        $script:Guardian=$p
+        return $p
+    }
+    function Get-HostLogLines {
+        param($Since)
+        [pscustomobject]@{ Message='Ctrl+Alt+S invokes host.settings.open.' }
+        [pscustomobject]@{ Message='Ctrl+Alt+R invokes host.shell.restoreExplorer.' }
+    }
+    function Send-Chord {
+        param($Modifiers,$Key)
+        Assert-Equal ($Modifiers -join '+') 'CTRL+ALT' 'both real command modifiers'
+        if ($Key -eq 'R') { $script:Live=$false; $script:Shell=$true }
+    }
+    function Get-TopWindows { param($ProcessId,$TitleLike) [pscustomobject]@{ Handle=99 } }
+    function Set-ForegroundByClick {
+        param($Window)
+        if (($Window.Handle -eq 99 -and $script:Case -eq 'settings-covered') -or
+            ($Window.Handle -eq 77 -and $script:Case -eq 'dialog-covered')) { return $false }
+        $script:RecoveryForeground=$Window.Handle
+        return $true
+    }
+    function Find-UiaItem {
+        param($Handle,$NameLike)
+        Assert-Equal $script:RecoveryForeground $Handle 'real recovery input requires its window in foreground'
+        [pscustomobject]@{ Left=0; Right=10; Top=0; Bottom=10; Name=$NameLike }
+    }
+    function Get-Center { param($Rect) $script:Clicked=$Rect.Name; [pscustomobject]@{ X=5; Y=5 } }
+    function Click-At { param($X,$Y) if ($script:Clicked -eq 'Use as my shell') { $script:Registered=$false } }
+    function Get-ShellRegistration { if ($script:Registered) { 'SubZeroDev.WindowManager.exe --mode replacement' } else { 'explorer.exe' } }
+    function Get-HostProcessIds { if ($script:Live) { 43 } }
+    function Invoke-Guardian { param($Arguments,$Label) $script:Registered=$true; [pscustomobject]@{ ExitCode=0 } }
+    function Test-ExplorerShell { return ($script:Shell -and $script:Case -ne 'no-shell') }
+    function Stop-Process { param($Id,[switch]$Force) $script:Live=$false; $script:Shell=$true; $script:Guardian.ExitCode=3 }
+    function Get-RecoveryDialog { param($GuardianId) if ($script:Case -ne 'missing-dialog') { [pscustomobject]@{ Handle=77 } } }
+    function Save-Screen { param($Name) return $Name }
+    function Save-UiaDump { param($Handle,$Name) return $Name }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:RecoveryVerdicts[$Check]=$Verdict }
+    function Send-KeyDown { param($Name) Assert-Equal $Name SHIFT 'native held key'; $script:Held=$true }
+    function Send-KeyUp { param($Name) Assert-Equal $Name SHIFT 'released key'; $script:Held=$false }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru,$WindowStyle)
+        $missing = $ArgumentList -like '*--take-over*'
+        if ($missing) { Assert-True (-not (Test-Path -LiteralPath $env:SUBZERODEV_WM_HOST_EXE)) 'missing host really absent' }
+        else { Assert-True $script:Held 'Shift is held while Guardian enters' }
+        $p = [pscustomobject]@{ ExitCode=$(if ($missing) { if ($script:Case -eq 'wrong-missing-exit') { 0 } else { 4 } } else { 0 }); ThrowOnWait=($script:Case -eq 'shift-error' -and -not $missing) }
+        $p | Add-Member ScriptMethod WaitForExit { param($Ms) if ($this.ThrowOnWait) { throw 'shift wait failed' }; return $true }
+        return $p
+    }
+    try {
+        foreach ($case in @('normal','settings-covered','dialog-covered','missing-dialog','no-shell','wrong-missing-exit','shift-error')) {
+            $script:Case=$case; $script:Registered=$true; $script:Held=$false; $script:Shell=$false
+            $script:RecoveryForeground=0
+            $script:RecoveryVerdicts=@{}
+            [IO.File]::WriteAllBytes($path,$bytes)
+            $env:SUBZERODEV_WM_HOST_EXE='original-host-override'
+            $errorText=$null
+            try { Invoke-ProbeRecovery } catch { $errorText=$_.Exception.Message }
+            if ($case -eq 'normal') {
+                Assert-True (-not $errorText) "normal recovery entry point: $errorText"
+                Assert-Equal $script:RecoveryVerdicts.Count 5 'all five real paths observed'
+                Assert-True (-not @($script:RecoveryVerdicts.Values | Where-Object { $_ -ne 'Pass' }).Count) 'all five checks pass only on matching native boundaries'
+            } else { Assert-True $errorText "recovery rejects $case" }
+            Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($path))) ([Convert]::ToBase64String($bytes)) 'settings restored byte for byte after every outcome'
+            Assert-Equal $env:SUBZERODEV_WM_HOST_EXE 'original-host-override' 'host override restored after every outcome'
+            Assert-True (-not $script:Held) 'Shift released even when waiting throws'
+        }
+    } finally {
+        $env:SUBZERODEV_WM_HOST_EXE=$before
+        Remove-Item -LiteralPath $directory -Recurse -Force
+    }
+}
+Pass 'Recovery entry point rejects failed ownership, missing dialogs and wrong exits, and restores settings, environment and held keys.'
+
+& {
+    $chord = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Send-Chord' }, $true)
+    Invoke-Expression $chord.Extent.Text
+    function Start-Sleep { param($Milliseconds) }
+    function Send-KeyDown { param($Name) $script:Keys += "down:$Name"; if ($script:Failure -eq 'second-down' -and $Name -eq 'ALT') { throw 'native key-down error' } }
+    function Send-KeyTap { param($Name) $script:Keys += "tap:$Name"; if ($script:Failure -eq 'tap') { throw 'native tap error' } }
+    function Send-KeyUp { param($Name) $script:Keys += "up:$Name"; if ($script:Failure -eq 'release' -and $Name -eq 'ALT') { throw 'native release error' } }
+    foreach ($failure in @('tap','second-down','release','none')) {
+        $script:Failure=$failure; $script:Keys=@(); $message=$null
+        try { Send-Chord @('CTRL','ALT') 'R' } catch { $message=$_.Exception.Message }
+        Assert-Equal (($script:Keys | Select-Object -Last 2) -join ',') 'up:ALT,up:CTRL' 'all attempted modifiers released despite input errors'
+        if ($failure -eq 'none') { Assert-True (-not $message) 'successful chord returns normally' }
+        else { Assert-True ($message -like 'native * error') 'original input error reported' }
+    }
+}
+Pass 'Actual Send-Chord releases all attempted modifiers after key-down, tap and release errors.'
+
+& {
+    $selector = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-OverviewWindowButton' }, $true)
+    Invoke-Expression $selector.Extent.Text
+    function Get-UiaItems {
+        @(
+            [pscustomobject]@{ Type='Text'; Name='WM-ACC-OTHER-DESKTOP'; AutomationId=''; Left=500; Top=370; Right=670; Bottom=390 },
+            [pscustomobject]@{ Type='Button'; Name='Go to window'; AutomationId='go'; Left=200; Top=440; Right=440; Bottom=470 },
+            [pscustomobject]@{ Type='Button'; Name='Go to window'; AutomationId='go'; Left=470; Top=440; Right=710; Bottom=470 },
+            [pscustomobject]@{ Type='Text'; Name='WM-ACC-OTHER-DESKTOP'; AutomationId='Label'; Left=490; Top=445; Right=690; Bottom=465 }
+        )
+    }
+    $button = Find-OverviewWindowButton 1 'WM-ACC-OTHER-DESKTOP'
+    Assert-Equal $button.Left 470 'desktop activation selects the containing button, not thumbnail text or another window button'
+    Assert-True (-not (Find-OverviewWindowButton 1 'missing')) 'missing activation target stays missing'
+}
+Pass 'Other-desktop selector targets the actual Go to window button.'
+
+& {
+    . (Join-Path $modules 'Lifetimes.ps1')
+    function Test-Path { param($LiteralPath) $true }
+    function Read-SharedLines { $script:LifetimeLines }
+    $good = @{ ObserverPid=77; Revision=4; Stale=$false; Windows=@(
+        @{ Hwnd=100; ProcessId=88; WindowKey='first' }, @{ Hwnd=200; ProcessId=88; WindowKey='second' }
+    ) }
+    $line = $good | ConvertTo-Json -Depth 6 -Compress
+    $script:LifetimeLines=@($line)
+    Assert-Equal (Read-LifetimeSnapshot 'feed' 100 200 88 77).FirstKey 'first' 'actual snapshot matches native HWNDs and producer PID'
+    Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 99)) 'another process cannot qualify'
+    Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 88 99)) 'another observer cannot qualify'
+    foreach ($case in @('stale','removed','duplicate-keys','duplicate-window')) {
+        $changed = $line | ConvertFrom-Json
+        switch ($case) {
+            stale { $changed.Stale=$true }
+            removed { $changed.Windows=@($changed.Windows[0]) }
+            duplicate-keys { $changed.Windows[1].WindowKey='first' }
+            duplicate-window { $changed.Windows=@($changed.Windows[0],$changed.Windows[0]) }
+        }
+        $script:LifetimeLines=@($line,($changed | ConvertTo-Json -Depth 6 -Compress))
+        Assert-True (-not (Read-LifetimeSnapshot 'feed' 100 200 88)) "latest $case cannot fall back to an old good snapshot"
+    }
+}
+Pass 'Window-lifetime snapshots reject stale, missing, duplicate and foreign native identities.'
+
+& {
+    . (Join-Path $modules 'Lifetimes.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-lifetimes-' + [guid]::NewGuid().ToString('N'))
+    $script:Acc = @{ Install=$scratch; DataRoot=(Join-Path $scratch 'data'); Results=(Join-Path $scratch 'results'); Fixtures=(New-Object Collections.ArrayList) }
+    $script:AccUtf8 = New-Object Text.UTF8Encoding($false)
+    $source = Join-Path $scratch 'notification-fixture\probe\window-lifetimes'
+    $layout = Join-Path $script:Acc.DataRoot 'layouts\subzerodev.default.json'
+    foreach ($directory in @($source,(Split-Path $layout -Parent),$script:Acc.Results)) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
+    [IO.File]::WriteAllText((Join-Path $source 'WindowLifetimeProbe.exe'),'mock')
+    $bytes = [Text.Encoding]::UTF8.GetBytes('{"panels":[{"zones":{"end":[]}}]}')
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'window-lifetime fixture cleanup retains the shell runtime for restart'
+    }
+    function Restart-AcceptanceShell { $script:Restarts++ }
+    function Get-HostProcessIds { if ($script:LifetimeCase -eq 'host-changed' -and $script:ObserverRestarted) { 2 } else { 1 } }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,[switch]$PassThru)
+        $state = @{ phase='initial'; first=100; second=200; original=100; pid=88 }
+        [IO.File]::WriteAllText((Join-Path $script:Acc.Results 'window-lifetimes-state.json'), ($state | ConvertTo-Json))
+        $process=[pscustomobject]@{ Id=88 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Milliseconds) $true }
+        return $process
+    }
+    function Stop-Process { param($Id,[switch]$Force) Assert-Equal $Id 77 'only observer worker is killed'; $script:ObserverRestarted=$true }
+    function Start-Sleep { param($Milliseconds) }
+    function Read-SharedLines {
+        $first='first'
+        if ($script:Reused -and $script:LifetimeCase -ne 'same-key') { $first='new-first' }
+        if ($script:ObserverRestarted -and $script:LifetimeCase -eq 'restart-key-changed') { $first='wrong-restart-key' }
+        $observer=77; if ($script:ObserverRestarted) { $observer=78 }
+        $record=@{ ObserverPid=$observer; Revision=4; Stale=$false; Windows=@(
+            @{ Hwnd=100; ProcessId=88; WindowKey=$first }, @{ Hwnd=200; ProcessId=88; WindowKey='second' }
+        ) }
+        $record | ConvertTo-Json -Depth 6 -Compress
+    }
+    function Wait-Until {
+        param($TimeoutMs,$PollMs,$Condition)
+        if ($TimeoutMs -eq 195000) {
+            $script:Reused=$true
+            $phase='reused'; if ($script:LifetimeCase -eq 'exhausted') { $phase='exhausted' }
+            $state=@{ phase=$phase; first=100; second=200; original=100; pid=88 }
+            [IO.File]::WriteAllText((Join-Path $script:Acc.Results 'window-lifetimes-state.json'),($state | ConvertTo-Json))
+        }
+        & $Condition
+    }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:LifetimeVerdicts[$Check]=$Verdict }
+    try {
+        foreach ($case in @('normal','restart-key-changed','host-changed','same-key','exhausted')) {
+            $script:LifetimeCase=$case; $script:ObserverRestarted=$false; $script:Reused=$false; $script:Restarts=0; $script:LifetimeVerdicts=@{}
+            [IO.File]::WriteAllBytes($layout,$bytes)
+            $settings = Join-Path $script:Acc.DataRoot 'settings.json'
+            $settingsBytes = [Text.Encoding]::UTF8.GetBytes("{`r`n  `"schemaVersion`": 1, `"plugins`": {`"unrelated`": {`"enabled`": true}}`r`n}")
+            if ($case -eq 'normal') { Remove-Item -LiteralPath $settings -Force -ErrorAction SilentlyContinue }
+            else { [IO.File]::WriteAllBytes($settings,$settingsBytes) }
+            $data=Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes'
+            # The observer creates its own data directory during plugin startup.
+            function Restart-AcceptanceShell {
+                $script:Restarts++
+                if ($script:Restarts -eq 1) {
+                    $enabled = Get-Content (Join-Path $script:Acc.DataRoot 'settings.json') -Raw | ConvertFrom-Json
+                    Assert-True $enabled.plugins.'acceptance.window-lifetimes'.enabled 'user observer is explicitly enabled before host restart'
+                    [IO.Directory]::CreateDirectory((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes')) | Out-Null
+                    [IO.File]::WriteAllText((Join-Path $script:Acc.DataRoot 'plugin-data\acceptance.window-lifetimes\windows.jsonl'),'mock feed')
+                }
+            }
+            $errorText=$null
+            try { Invoke-ProbeWindowLifetimes } catch { $errorText=$_.Exception.Message }
+            if ($case -eq 'normal') {
+                Assert-True (-not $errorText) "normal lifetime entry point: $errorText"
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Pass 'actual reused handle with new key qualifies'
+            } elseif ($case -eq 'exhausted') {
+                Assert-True (-not $errorText) 'allocation exhaustion is recorded explicitly'
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Inconclusive 'no actual reuse cannot pass'
+            } elseif ($case -eq 'same-key') {
+                Assert-Equal $script:LifetimeVerdicts['native-hwnd-reuse-new-key'] Fail 'same key after handle reuse fails'
+            } else { Assert-True $errorText "entry point rejects $case" }
+            Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($layout))) ([Convert]::ToBase64String($bytes)) 'layout restored byte for byte'
+            if ($case -eq 'normal') { Assert-True (-not (Test-Path -LiteralPath $settings)) 'absent settings restored' }
+            else { Assert-Equal ([Convert]::ToBase64String([IO.File]::ReadAllBytes($settings))) ([Convert]::ToBase64String($settingsBytes)) 'settings restored byte for byte' }
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $script:Acc.DataRoot 'plugins\acceptance.window-lifetimes'))) 'fixture plugin removed'
+            Assert-True (-not (Test-Path -LiteralPath $data)) 'fixture data removed after copying evidence'
+            Assert-Equal $script:Restarts 2 'normal shell restored after every result'
+            Assert-Equal ([IO.File]::ReadAllText((Join-Path $script:Acc.Results 'window-lifetimes-control.txt'))) stop 'native windows told to stop'
+        }
+    } finally { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Window-lifetime entry point checks native reuse and worker continuity and restores the shell after success, failure and exhaustion.'
+
+# Exercise the real switch-probe entry point with only OS/input boundaries mocked.
+& {
+    . (Join-Path $modules 'Notifications.ps1')
+    function Get-ItemPropertyValue {
+        param($Path,$Name,$ErrorAction)
+        if ($null -eq $script:SwitchValue) { throw 'Property ToastEnabled does not exist at path.' }
+        return $script:SwitchValue
+    }
+    function Get-Item {
+        param($LiteralPath,$ErrorAction)
+        $key = [pscustomobject]@{}
+        $key | Add-Member ScriptMethod GetValue { param($Name,$Default) return $script:SwitchValue }
+        return $key
+    }
+    function Set-ItemProperty { param($Path,$Name,$Value,$Type) $script:SwitchValue=$Value }
+    function Remove-ItemProperty { param($Path,$Name,$ErrorAction) $script:SwitchValue=$null }
+    function Restart-AcceptanceShell { $script:SwitchRestarts++ }
+    function Send-Chord { param($Modifier,$Key) }
+    function Wait-PopupOpen { param($TimeoutMs) return [pscustomobject]@{ Handle=9 } }
+    function Wait-Until {
+        param($TimeoutMs,$Condition)
+        for ($poll=0; $poll -lt 3; $poll++) {
+            $value = & $Condition
+            if ($value) { return $value }
+        }
+    }
+    function Find-UiaItem {
+        param($Handle,$NameLike)
+        if ($NameLike -eq 'Notifications are switched off for your account.') { return $script:SwitchReportsOff }
+        if ($NameLike -eq 'Clear all notifications') {
+            $script:CentreReads++
+            # Opening the popup precedes the asynchronous history response.
+            return $script:CentreReads -gt 1 -and ($null -eq $script:SwitchValue -or $script:SwitchValue -eq 1)
+        }
+        throw "Unexpected switch UI query: $NameLike"
+    }
+    function Save-Screen { param($Name) return "$Name.png" }
+    function Save-UiaDump { param($Handle,$Name) return "$Name.json" }
+    function Close-OpenPopups { }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:SwitchVerdicts[$Check]=$Verdict }
+    foreach ($original in @($null,1)) {
+        foreach ($reportsOff in @($true,$false)) {
+            $script:SwitchValue=$original; $script:SwitchReportsOff=$reportsOff; $script:SwitchRestarts=0; $script:SwitchVerdicts=@{}; $script:CentreReads=0
+            $failure=$null
+            try { Invoke-ProbeNotificationSwitch } catch { $failure=$_.Exception.Message }
+            Assert-Equal $script:SwitchValue $original 'account switch is restored, including its absent default'
+            Assert-Equal $script:SwitchRestarts 2 'normal notification worker restored even after failure'
+            if ($reportsOff) {
+                Assert-True (-not $failure) "switch entry point succeeds: $failure"
+                Assert-Equal $script:SwitchVerdicts['account-switch-off-is-observed'] Pass 'actual switched-off UI required'
+                Assert-Equal $script:SwitchVerdicts['account-switch-restored'] Pass 'enabled centre required after restore'
+            } else {
+                Assert-True $failure 'missing switched-off UI fails'
+                Assert-Equal $script:SwitchVerdicts['account-switch-off-is-observed'] Fail 'wrong UI cannot qualify switch'
+            }
+        }
+    }
+}
+Pass 'Notification switch entry point checks production UI and restores explicit and default settings after success or failure.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('wm-shell-role-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($scratch) | Out-Null
+    $script:Acc = @{ Install=$scratch; Results=$scratch }
+    function Test-Path { param($LiteralPath) $true }
+    function Start-FixtureWindow { [pscustomobject]@{ Handle=123; ProcessId=88 } }
+    function Stop-WindowManager {
+        param([switch]$PreserveShellRuntime)
+        Assert-True ([bool]$PreserveShellRuntime) 'native cloaking fixture retains the registered shell runtime'
+    }
+    function Get-Process { param($Name,$ErrorAction) }
+    function Stop-Fixtures { $script:CloakCleaned++ }
+    function Restart-AcceptanceShell { $script:CloakRestarted++ }
+    function Add-Observation { param($Gate,$Check,$Status,$Detail,$Evidence) $script:CloakStatus=$Status }
+    function Start-Process {
+        param($FilePath,$WorkingDirectory,$ArgumentList,$WindowStyle,[switch]$PassThru)
+        Assert-True ($ArgumentList -like '123 88 *') 'real target identity is passed to the native fixture'
+        $result = @{ passed=$true; restored=$true; supported=$true; probePid=77; hookPid=77; shellPid=77; shellRuntime=$false; targetPid=88; expectedPid=88; before=0; during=1; after=0; setResult=0; restoreResult=0 }
+        switch ($script:CloakCase) {
+            broker { $result.shellPid=66; $result.shellRuntime=$true }
+            foreign { $result.shellPid=66 }
+            hook { $result.hookPid=66 }
+            probe { $result.probePid=66 }
+            denied { $result.supported=$false; $result.setResult=-2147024891; $result.during=-1 }
+            identity { $result.targetPid=99 }
+            restore { $result.after=1 }
+            unreadable { $result.restored=$false }
+            hresult { $result.supported=$false; $result.setResult=-2147024809 }
+        }
+        [IO.File]::WriteAllText((Join-Path $scratch 'shell-role-cloaking.json'), ($result | ConvertTo-Json))
+        $process=[pscustomobject]@{ Id=77; HasExited=$true; ExitCode=0 }
+        $process | Add-Member ScriptMethod WaitForExit { param($Timeout) $true }
+        $process
+    }
+    try {
+        foreach ($case in 'supported','denied','broker','foreign','hook','probe','identity','restore','unreadable','hresult') {
+            $script:CloakCase=$case; $script:CloakCleaned=0; $script:CloakRestarted=0
+            Invoke-ProbeShellRoleCloaking
+            Assert-Equal $script:CloakStatus $(if ($case -in 'supported','denied','broker') { 'Pass' } else { 'Fail' }) "native shell-role $case verdict"
+            Assert-Equal $script:CloakCleaned 1 'fixture cleanup always runs'
+            Assert-Equal $script:CloakRestarted 1 'normal shell always returns'
+        }
+    } finally { Microsoft.PowerShell.Management\Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+Pass 'Shell-role entry point requires matching native identities, a supported transition or access denial, and verified restoration.'
+
+& {
+    . (Join-Path $modules 'Extended.ps1')
+    foreach ($name in 'Test-AcceptanceShellRuntime','Release-AcceptanceShellRuntime') {
+        $definition = $asts[(Join-Path $modules 'Common.ps1')].Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+        if (-not $definition) { throw "Missing runtime helper: $name" }
+        Invoke-Expression $definition.Extent.Text
+    }
+    function Get-HostProcessIds { 77 }
+    function Get-Process {
+        param($Name,$Id,$ErrorAction)
+        if ($Id -eq 66) {
+            $runtime = [pscustomobject]@{ Id=66; MainModule=[pscustomobject]@{ FileName=$script:RuntimeImage }; SessionId=$script:RuntimeSession }
+            $runtime | Add-Member ScriptMethod WaitForExit { param($Timeout) $script:RuntimeWaited=$Timeout; return $true }
+            return $runtime
+        }
+        if ($script:FolderStarted) { [pscustomobject]@{ Id=88; ProcessName='explorer' } }
+    }
+    function Get-TopWindows {
+        param($ClassName)
+        if ($script:FolderStarted) { [pscustomobject]@{ Handle=99; ProcessId=88 } }
+    }
+    function Send-Chord {
+        param($Modifiers,$Key)
+        Assert-Equal ($Modifiers -join ',') WIN 'real Windows modifier'
+        Assert-Equal $Key E 'real Explorer shortcut'
+        $script:FolderStarted=$true
+        if ($script:FolderCase -in 'takeover','runtime-takeover') { [WmAcc]::ShellOwner=88 }
+    }
+    function Wait-Until { param($TimeoutMs,$Condition) & $Condition }
+    function Stop-Process {
+        param($Id,$InputObject,[switch]$Force,$ErrorAction)
+        if ($InputObject) { $script:RuntimeReleased=$InputObject.Id } else { $script:FolderStopped=$Id }
+    }
+    function Save-Screen { param($Name) "$Name.png" }
+    function Save-UiaDump { param($Handle,$Name) "$Name.json" }
+    function Add-Observation { param($Gate,$Check,$Verdict,$Detail,$Evidence) $script:FolderVerdict=$Verdict }
+    foreach ($case in 'normal','takeover','runtime','runtime-takeover','untrusted','other-session') {
+        $script:FolderCase=$case; $script:FolderStarted=$false; $script:FolderStopped=0; $script:FolderVerdict=''
+        $script:RuntimeImage=Join-Path ([Environment]::GetFolderPath('Windows')) 'System32/ShellAppRuntime.exe'
+        $script:RuntimeSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
+        if ($case -eq 'untrusted') { $script:RuntimeImage='C:\Temp\ShellAppRuntime.exe' }
+        if ($case -eq 'other-session') { $script:RuntimeSession++ }
+        [WmAcc]::ShellOwner=$(if ($case -in 'normal','takeover') { 77 } else { 66 }); [WmAcc]::Closed=0
+        $failure=$null
+        try { Invoke-ProbeFolderWindow } catch { $failure=$_.Exception.Message }
+        if ($case -in 'untrusted','other-session') {
+            Assert-True ([bool]$failure) "untrusted runtime $case cannot qualify"
+            Assert-True (-not $script:FolderStarted) 'foreign shell is rejected before sending input'
+            continue
+        }
+        Assert-Equal $script:FolderVerdict $(if ($case -in 'normal','runtime') { 'Pass' } else { 'Fail' }) "folder $case verdict"
+        Assert-Equal ([WmAcc]::Closed) 99 'only introduced folder closes'
+        Assert-Equal $script:FolderStopped 88 'only introduced Explorer process stops'
+        Assert-Equal ([bool]$failure) ($case -in 'takeover','runtime-takeover') 'a second shell cannot pass'
+    }
+    foreach ($case in 'runtime','untrusted','other-session','legacy','absent') {
+        $script:RuntimeImage=Join-Path ([Environment]::GetFolderPath('Windows')) 'System32/ShellAppRuntime.exe'
+        $script:RuntimeSession=[Diagnostics.Process]::GetCurrentProcess().SessionId
+        if ($case -eq 'untrusted') { $script:RuntimeImage='C:\Temp\ShellAppRuntime.exe' }
+        if ($case -eq 'other-session') { $script:RuntimeSession++ }
+        [WmAcc]::ShellOwner=$(if ($case -eq 'absent') { 0 } elseif ($case -eq 'legacy') { 77 } else { 66 })
+        $script:RuntimeReleased=0; $script:RuntimeWaited=0
+        Release-AcceptanceShellRuntime
+        Assert-Equal $script:RuntimeReleased $(if ($case -eq 'runtime') { 66 } else { 0 }) "only the trusted owning runtime is released: $case"
+        Assert-Equal $script:RuntimeWaited $(if ($case -eq 'runtime') { 10000 } else { 0 }) "runtime exit is awaited: $case"
+    }
+}
+Pass 'Folder entry point requires actual Explorer identity and unchanged shell ownership, with cleanup after success or failure.'
+. (Join-Path $PSScriptRoot 'Test-InitialViewsReadiness.ps1')
+. (Join-Path $PSScriptRoot 'Test-FreshSignIn.ps1')
+. (Join-Path $PSScriptRoot 'Test-NativeNotificationAcceptance.ps1')
+# A fresh runspace prevents earlier probes' imports from hiding a relocated
+# hook's missing dependencies.
+$powerCheck = [PowerShell]::Create()
+try {
+    $null = $powerCheck.AddScript({
+        param($tools, $modules)
+        . (Join-Path $tools 'tests/Test-PowerAcceptance.ps1')
+    }).AddArgument($tools).AddArgument($modules)
+    $powerCheck.Invoke() | Write-Output
+    if ($powerCheck.HadErrors) { throw ($powerCheck.Streams.Error | Out-String) }
+} finally { $powerCheck.Dispose() }

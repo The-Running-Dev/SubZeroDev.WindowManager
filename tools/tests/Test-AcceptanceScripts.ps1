@@ -10,10 +10,14 @@ $bundle = [IO.Path]::GetFullPath($BundlePath)
 # occurred at C:\, while tests using a nested TEMP directory missed it.
 $testRoot = Join-Path ([IO.Path]::GetPathRoot($env:SystemRoot)) ('Codex-WM-regression-' + [guid]::NewGuid().ToString('N'))
 $global:wmAcceptanceBundle = $bundle
+$global:wmAcceptanceExpectedUrl = (Get-Content -LiteralPath (Join-Path $repo 'docs\acceptance\bootstrap-build.json') -Raw | ConvertFrom-Json).url
 $global:wmAcceptanceBadDownload = $false
 $global:wmAcceptanceLaunches = @()
 function Invoke-WebRequest {
     param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
+    if ($Uri -cne $global:wmAcceptanceExpectedUrl) {
+        throw "Installer download URL differs from the published candidate: $Uri"
+    }
     if ($global:wmAcceptanceBadDownload) { [IO.File]::WriteAllText($OutFile, 'corrupt') }
     else { Copy-Item -LiteralPath $global:wmAcceptanceBundle -Destination $OutFile }
 }
@@ -54,9 +58,13 @@ try {
 
     # Exercise the actual IEX entry point using the existing receipt, with launches mocked.
     $iexSource = $source.Replace("[string] `$InstallDirectory = 'C:\WindowManager'", "[string] `$InstallDirectory = '$testRoot'")
-    $preference = $ErrorActionPreference
-    $iexSource | Invoke-Expression
-    if ($ErrorActionPreference -ne $preference) { throw 'IEX changed caller preference.' }
+    # Model a console caller in its own scope. Rebinding the test script's
+    # optimized BundlePath parameter through IEX fails in PowerShell 7.7.
+    & {
+        $preference = $ErrorActionPreference
+        $iexSource | Invoke-Expression
+        if ($ErrorActionPreference -ne $preference) { throw 'IEX changed caller preference.' }
+    }
     # A running guardian may suppress the launch. Notepad must always be requested.
     if (@($global:wmAcceptanceLaunches | Where-Object file -eq 'notepad.exe').Count -ne 1) { throw 'IEX did not open instructions.' }
     $global:wmAcceptanceLaunches = @()

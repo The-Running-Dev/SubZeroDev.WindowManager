@@ -66,6 +66,9 @@ public sealed class SurfaceManager : ISurfaceManager
     private readonly IWindowModel? _windows;
     private readonly List<PanelWindow> _panels = [];
     private readonly Dictionary<Guid, ContributionView> _views = [];
+    private readonly bool _traceTray = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SUBZERODEV_WM_TASKBAR_TRACE"));
+    private int _trayRenders;
+    private bool _initialViewsReported;
     private readonly Dictionary<(string Plugin, string Popup), PopupWindow> _popups = [];
     private readonly Lock _pendingGate = new();
     private readonly HashSet<Guid> _pending = [];
@@ -613,6 +616,7 @@ public sealed class SurfaceManager : ISurfaceManager
             _layout = layout;
             await ApplyCoreAsync(layout, ct);
             LayoutApplied = true;
+            ReportInitialViews();
         }
         finally
         {
@@ -666,6 +670,22 @@ public sealed class SurfaceManager : ISurfaceManager
                 Center = BuildZone(definition, "center", context, placements),
                 End = BuildZone(definition, "end", context, placements),
             };
+
+            if (definition.Behaviour == PanelBehaviour.Desktop)
+            {
+                var ids = definition.Zones.Values.SelectMany(instances => instances).Select(instance => instance.Id).ToArray();
+                if (ids.Length == 1)
+                {
+                    panel.ContextRequested += (sender, args) =>
+                    {
+                        if (!args.Handled && _views.TryGetValue(ids[0], out var view))
+                        {
+                            args.Handled = view.InvokeBackgroundContext(args.TryGetPosition(panel, out _)
+                                ? InvocationSource.Pointer : InvocationSource.Keyboard);
+                        }
+                    };
+                }
+            }
 
             var window = new PanelWindow(definition, monitor, edge, panel);
             window.Closed += (_, _) => ReleaseSpace(window);
@@ -794,15 +814,28 @@ public sealed class SurfaceManager : ISurfaceManager
         await _applyGate.WaitAsync();
         try
         {
-            foreach (var window in _panels.Where(window => window.AppBarRect is not null).ToList())
+            foreach (var window in _panels.Where(window => window.Definition.Behaviour == PanelBehaviour.Reserve
+                && window.Definition.Placement.Float is null).ToList())
             {
-                var granted = await _appBars.RenewAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
-                    CancellationToken.None);
+                // A panel created while Explorer was exiting may never have registered.
+                // It needs the journalled first registration, rather than a renewal.
+                var wasOverlay = window.AppBarRect is null;
+                var granted = wasOverlay
+                    ? await _appBars.RegisterAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
+                        CancellationToken.None)
+                    : await _appBars.RenewAsync(window.Handle, window.Monitor.StableId, window.Edge, window.ThicknessPx,
+                        CancellationToken.None);
                 if (granted.Ok)
                 {
                     window.AppBarRect = granted.Value;
+                    window.ReserveError = null;
+                    window.Panel.Behaviour = "reserve";
                     window.Home = granted.Value;
                     window.MoveTo(granted.Value);
+                    if (wasOverlay)
+                    {
+                        _log.Write(LogLevel.Info, "surfaces", $"Panel {window.Definition.Id} reserved space after the shell restarted.");
+                    }
                 }
                 else
                 {
@@ -1031,13 +1064,43 @@ public sealed class SurfaceManager : ISurfaceManager
         {
             if (_views.TryGetValue(instanceId, out var view))
             {
-                view.Render(_contributions.Describe(instanceId));
+                var snapshot = _contributions.Describe(instanceId);
+                view.Render(snapshot);
+                if (_traceTray && view.PluginId == "subzerodev.tray" && ++_trayRenders <= 256)
+                {
+                    _log.Write(LogLevel.Info, "tray", $"TraySurfaceRendered instance={instanceId} items={snapshot?.State.GetValueOrDefault("items")?.ToJsonString()} controls={view.InteractiveElements().Count}");
+                    var traceTimer = _dispatcher.CreateTimer();
+                    traceTimer.Interval = TimeSpan.FromSeconds(1);
+                    traceTimer.IsRepeating = false;
+                    traceTimer.Tick += (_, _) =>
+                    {
+                        _log.Write(LogLevel.Info, "tray", $"TrayVisualLayout instance={instanceId} {view.DescribeVisualTree()}");
+                    };
+                    traceTimer.Start();
+                }
+                ReportInitialViews();
             }
         }
         catch (Exception e)
         {
             _log.Write(LogLevel.Error, "surfaces", $"Rendering instance {instanceId} failed: {e}");
         }
+    }
+
+    /// <summary>A one-time native startup measurement, without enabling the test status hook.</summary>
+    private void ReportInitialViews()
+    {
+        if (_initialViewsReported || !LayoutApplied || _views.Count == 0
+            || _views.Values.Any(view => view.LiveSinceUtcMs is null && view.Reason != nameof(PlaceholderReason.Disabled)))
+        {
+            return;
+        }
+
+        _initialViewsReported = true;
+        // An explicitly disabled contribution is settled, not a worker still starting.
+        // Faulted, missing and other unfinished contributions must still block this receipt.
+        var liveAt = _views.Values.Max(view => view.LiveSinceUtcMs) ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _log.Write(LogLevel.Info, "surfaces", $"InitialViewsReady pid={Environment.ProcessId} count={_views.Count} utcMs={liveAt}.");
     }
 
     /// <summary>The most specific style the theme has: float or desktop first, then the edge, then <c>Wm.Panel</c>.</summary>

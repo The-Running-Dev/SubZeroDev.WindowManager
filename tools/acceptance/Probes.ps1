@@ -5,7 +5,7 @@
 # Windows PowerShell 5.1 compatible.
 
 function Get-HostWindows { param([switch] $IncludeHidden)
-    $ids = Get-HostProcessIds
+    $ids = @(Get-HostProcessIds)
     if (-not $ids.Count) { return @() }
     return @(Get-TopWindows -ProcessId $ids -IncludeHidden:$IncludeHidden)
 }
@@ -20,10 +20,10 @@ function Format-HostWindowList {
 function Get-PopupWindows { @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager popup*' }) }
 
 function Wait-PopupOpen { param([int] $TimeoutMs = 3000) Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { Get-PopupWindows | Select-Object -First 1 } }
-function Wait-PopupClosed { param([int] $TimeoutMs = 3000) [bool](Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { -not (Get-PopupWindows).Count }) }
+function Wait-PopupClosed { param([int] $TimeoutMs = 3000) [bool](Wait-Until -TimeoutMs $TimeoutMs -PollMs 40 -Condition { -not @(Get-PopupWindows).Count }) }
 
 function Close-OpenPopups {
-    for ($i = 0; $i -lt 3 -and (Get-PopupWindows).Count; $i++) { Send-KeyTap ESC; Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 3 -and @(Get-PopupWindows).Count; $i++) { Send-KeyTap ESC; Start-Sleep -Milliseconds 250 }
 }
 
 # ------------------------------------------------------------------------------ Coexistence
@@ -36,13 +36,15 @@ function Invoke-ProbeCoexistence {
     Add-Observation $gate 'starts-beside-explorer' Pass 'guardian and host running, a host window is visible'
     $explorer = @(Get-Process -Name explorer -ErrorAction SilentlyContinue).Count
     Add-Observation $gate 'explorer-still-running' $(if ($explorer) { 'Pass' } else { 'Fail' }) ("explorer.exe processes: $explorer")
-    $names = @(Get-HostWindows | ForEach-Object { $_.Title } | Sort-Object -Unique)
-    $shot = Save-Screen 'coexistence'
-    $dump = Save-WindowDump 'coexistence'
-    Add-Observation $gate 'panels-visible' $(if ($names.Count) { 'Inconclusive' } else { 'Fail' }) ('host windows: ' + ($names -join ' | ') + '. Whether the panels look right needs a person; see the screenshot.') @($shot, $dump)
     $before = @(Get-HostProcessIds)
     Start-Sleep -Seconds $SoakSeconds
     $after = @(Get-HostProcessIds)
+    # A visible top-level window precedes the workers' first contributions. Capture
+    # after the existing soak, rather than documenting transient startup placeholders.
+    $names = @(Get-HostWindows | ForEach-Object { $_.Title } | Sort-Object -Unique)
+    $shot = Save-Screen 'coexistence'
+    $dump = Save-WindowDump 'coexistence'
+    Add-Observation $gate 'panels-visible' $(if ($names.Count) { 'Inconclusive' } else { 'Fail' }) ('host windows after the stability wait: ' + ($names -join ' | ') + '. Review the screenshot for appearance and unfinished startup placeholders.') @($shot, $dump)
     $stable = ($before.Count -gt 0) -and (($before -join ',') -eq ($after -join ','))
     Add-Observation $gate "stable-for-$SoakSeconds-seconds" $(if ($stable) { 'Pass' } else { 'Fail' }) ('host pids before ' + ($before -join ',') + ', after ' + ($after -join ','))
     $problems = @(Get-HostProblems -Since $start.Since)
@@ -104,6 +106,7 @@ function Test-InMenuMode { param($Window) ([WmAcc]::GuiFlags([uint32]$Window.Thr
 
 function Invoke-ProbeAltTab {
     param([int] $Commits = 10, [int] $Cancels = 5)
+    try {
     $gate = 'S31'
     $since = [DateTimeOffset]::UtcNow
     $a = Start-FixtureWindow 'WM-ACC-A' 'LightSalmon' 80 100
@@ -123,7 +126,7 @@ function Invoke-ProbeAltTab {
     Start-Sleep -Milliseconds 300
     Add-Observation $gate 'menu-mode-detector-works' $(if ($control) { 'Pass' } else { 'Inconclusive' }) $(if ($control) { 'a lone Alt tap put the fixture into menu mode, so the detector can see it' } else { 'a lone Alt tap did not reach menu mode; the menu-closed checks below are not trustworthy' })
 
-    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $overlayColours = @(); $iterations = @()
+    $okFocus = 0; $okMenu = 0; $overlaySeen = 0; $orderMismatch = @(); $menuOpened = 0; $evidence = @(); $pictures = 0; $liveUpdates = 0; $iterations = @()
     for ($i = 1; $i -le $Commits; $i++) {
         $steps = 1 + ($i % 2)           # one Tab, then two Tabs, alternating
         $expected = $mru[$steps]
@@ -135,9 +138,22 @@ function Invoke-ProbeAltTab {
         if ($overlay) {
             $overlaySeen++
             if ($i -le 2) {
-                Start-Sleep -Milliseconds 400
+                $painted = Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition {
+                    (Get-RegionColourRatio $overlay 'LightSalmon') -ge 0.005 -and
+                    (Get-RegionColourRatio $overlay 'LightGreen') -ge 0.005 -and
+                    (Get-RegionColourRatio $overlay 'Khaki') -ge 0.005
+                }
+                if ($painted) { $pictures++ }
                 $evidence += (Save-Screen "alttab-overlay-$i")
-                $overlayColours += (Get-RegionColourCount $overlay.Left $overlay.Top $overlay.Right $overlay.Bottom)
+                if ($i -eq 2) {
+                    [WmAcc]::PostKey($a.Handle, 0x76)
+                    $updated = Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition {
+                        (Get-RegionColourRatio $overlay 'DeepSkyBlue') -ge 0.005 -and
+                        (Get-RegionColourRatio $overlay 'LightSalmon') -lt 0.002
+                    }
+                    if ($painted -and $updated) { $liveUpdates++ }
+                    $evidence += (Save-Screen 'alttab-overlay-updated')
+                }
             }
         }
         $overlayMs = if ($overlay) { [int]$overlayClock.ElapsedMilliseconds } else { -1 }
@@ -167,8 +183,9 @@ function Invoke-ProbeAltTab {
     Add-Observation $gate 'overlay-appears' (Get-Verdict -Attempts $Commits -Successes $overlaySeen) "a new host window was visible during $overlaySeen of $Commits sequences. Per iteration: $($iterations -join ' | ')"
     $menuVerdict = if (-not $control) { 'Inconclusive' } else { Get-Verdict -Attempts $Commits -Successes $okMenu }
     Add-Observation $gate 'alt-release-leaves-menu-bar-closed' $menuVerdict "foreground app was in menu mode after $menuOpened of $Commits Alt releases (0xE8 mask). Per iteration: $($iterations -join ' | ')"
-    $colourText = if ($overlayColours.Count) { ' distinct colours sampled in the overlay: ' + ($overlayColours -join ', ') } else { ' no overlay was captured' }
-    Add-Observation $gate 'live-thumbnails' Inconclusive ("a person must confirm the thumbnails in the screenshots show the windows' contents;" + $colourText) $evidence
+    $pictureAttempts = [Math]::Min(2, $Commits)
+    $pictureVerdict = if ($pictureAttempts -lt 2) { 'Inconclusive' } elseif ($pictures -eq 2 -and $liveUpdates -eq 1) { 'Pass' } else { 'Fail' }
+    Add-Observation $gate 'live-thumbnails' $pictureVerdict ("$pictures of $pictureAttempts overlays contained all three fixtures' paint; $liveUpdates of 1 open overlays replaced A's LightSalmon with DeepSkyBlue after a real source repaint") $evidence
 
     # Cancel with Esc: the foreground window must not change.
     $okCancel = 0
@@ -184,10 +201,14 @@ function Invoke-ProbeAltTab {
         if ([WmAcc]::Foreground() -eq $held.Handle -and -not (Test-InMenuMode $held)) { $okCancel++ } else { if ($held) { Send-KeyTap ESC } }
     }
     Add-Observation $gate "esc-cancels-x$Cancels" (Get-Verdict -Attempts $Cancels -Successes $okCancel) "$okCancel of $Cancels cancelled sequences left the same window in the foreground, menu bar closed"
-    Add-Observation $gate 'fallback-when-switcher-unavailable' Skipped 'not scripted: needs the switcher plugin disabled and a restart; check by hand'
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-during-alttab' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
     Stop-Fixtures
+    }
+    finally {
+        # A capture/UIA error must never strand a modifier in the guest session.
+        Send-KeyUp ALT
+    }
 }
 
 # Whether the layout the host shows in the current mode places a plugin: the user's saved default if there is one,
@@ -252,21 +273,27 @@ function Invoke-ProbeHover {
         $preview = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { Get-HostWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
         if (-not $preview) { Write-Host ('hover attempt {0} of 3 opened no host window' -f $attempt) }
     }
-    $shot = Save-Screen 'hover-open'
     if (-not $preview) {
+        $shot = Save-Screen 'hover-open'
         Add-Observation $gate 'preview-opens' Fail 'no new host window appeared within 4 s of hovering the running-windows button' @($shot)
         Stop-Fixtures; return
     }
+    # Opening the native window precedes the worker's asynchronous state update and
+    # XAML layout. Wait for the actual source paint, not merely a new HWND.
+    $painted = [bool](Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition { (Get-RegionColourRatio $preview 'Plum') -ge 0.05 })
+    $shot = Save-Screen 'hover-open'
     Add-Observation $gate 'preview-opens' Pass ('a host window appeared: "' + $preview.Title + '"') @($shot)
-    $colours = Get-RegionColourCount $preview.Left $preview.Top $preview.Right $preview.Bottom
-    Add-Observation $gate 'preview-shows-live-picture' Inconclusive "sampled $colours distinct colours in the preview; a person must confirm it shows the window" @($shot)
-    # Update path: change the fixture's title and expect the preview or button to follow.
+    Add-Observation $gate 'preview-shows-live-picture' $(if ($painted) { 'Pass' } else { 'Fail' }) 'the popup must contain the fixture paint (at least 5% Plum); a blank frame does not count' @($shot)
+    # Cue a repaint without moving the real pointer or transferring focus from the
+    # hovered button. This proves the registered thumbnail updates while open.
+    [WmAcc]::PostKey($a.Handle, 0x76)
+    $updated = [bool](Wait-Until -TimeoutMs 8000 -PollMs 100 -Condition { (Get-RegionColourRatio $preview 'DeepSkyBlue') -ge 0.05 -and (Get-RegionColourRatio $preview 'Plum') -lt 0.01 })
+    Add-Observation $gate 'preview-updates-while-open' $(if ($painted -and $updated) { 'Pass' } else { 'Fail' }) 'the same open popup must replace Plum with DeepSkyBlue after the fixture repaints' @((Save-Screen 'hover-updated'))
     Move-MouseTo ($point.X + 10) ($point.Y)
     Start-Sleep -Milliseconds 400
     Move-MouseTo ([Math]::Max(5, $panel.Left + 5)) ([Math]::Max(5, $panel.Top - 200))
     $closed = Wait-Until -TimeoutMs 4000 -PollMs 60 -Condition { -not (@(Get-HostWindows | Where-Object { $_.Handle -eq $preview.Handle }).Count) }
     Add-Observation $gate 'preview-closes' $(if ($closed) { 'Pass' } else { 'Fail' }) $(if ($closed) { 'the preview window closed after the pointer left' } else { 'the preview was still visible 4 s after the pointer left' }) @((Save-Screen 'hover-after-leave'))
-    Add-Observation $gate 'preview-updates-while-open' Skipped 'not scripted: needs a window that repaints on cue; check by hand'
     Stop-Fixtures
 }
 
@@ -292,13 +319,13 @@ function Invoke-ProbeDesktop {
     [IO.File]::WriteAllText($path, 'scripted acceptance file; safe to delete')
     try {
         Start-Sleep -Seconds 3
-        $windows = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
+        $windows = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })
         $icon = $null; $host_ = $null
         foreach ($w in $windows) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; $host_ = $w; break } }
         if (-not $icon) {
             $evidence = @(Save-Screen 'desktop-no-icon')
             foreach ($w in $windows) { $evidence += (Save-UiaDump $w.Handle 'desktop-window') }
-            Add-Observation $gate 'desktop-lists-new-file' Inconclusive ("the new Desktop file was not found through UI Automation in $($windows.Count) desktop window(s); the desktop-icons gadget may not be in this layout, or its icons expose no name") $evidence
+            Add-Observation $gate 'desktop-lists-new-file' Fail ("the fixture layout places desktop-icons but the new Desktop file was not found through UI Automation in $($windows.Count) panel window(s)") $evidence
             return
         }
         Add-Observation $gate 'desktop-lists-new-file' Pass "the desktop gadget lists $name"
@@ -323,13 +350,13 @@ function Invoke-ProbeDesktop {
             Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' $(if ($done) { 'Pass' } else { 'Fail' }) $(if ($done) { 'typing the new name and Enter renamed the file' } else { 'the file was not renamed after the menu, typing and Enter' }) @((Save-Screen 'desktop-after-rename'))
             if ($done) { $path = Join-Path $desktopDir $renamed; $name = $renamed }
         }
-        else { Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' Inconclusive ('no Rename entry found; entries were: ' + ($entries -join ', ')) }
+        else { Add-Observation $gate 'rename-takes-keyboard-focus-and-applies' Fail ('no Rename entry found; entries were: ' + ($entries -join ', ')) }
         Close-OpenPopups
 
         # Delete goes to the Recycle Bin and comes back.
         Start-Sleep -Seconds 2
         $icon = $null
-        foreach ($w in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; break } }
+        foreach ($w in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) { $f = Find-UiaItem -Handle $w.Handle -NameLike ($name.Replace('.txt', '') + '*'); if ($f) { $icon = $f; break } }
         if ($icon) {
             $p = Get-Center $icon
             $before = @(Get-PopupWindows | ForEach-Object { $_.Handle })
@@ -349,15 +376,18 @@ function Invoke-ProbeDesktop {
                     Add-Observation $gate 'restore-from-recycle-bin' $(if ($back) { 'Pass' } else { 'Fail' }) $(if ($back) { 'restoring the item put the file back on the Desktop' } else { 'the file did not come back after the undelete verb' })
                 }
             }
-            else { Add-Observation $gate 'delete-goes-to-recycle-bin' Inconclusive 'no Delete entry found in the icon menu'; Close-OpenPopups }
+            else { Add-Observation $gate 'delete-goes-to-recycle-bin' Fail 'no Delete entry found in the icon menu'; Close-OpenPopups }
         }
+        else { Add-Observation $gate 'delete-goes-to-recycle-bin' Fail 'The desktop icon disappeared before the delete check.' }
         # Empty space.
         $before = @(Get-PopupWindows | ForEach-Object { $_.Handle })
-        $screen = [WmAcc]::Screen()
-        Click-At -X ($screen[0] + [int]($screen[2] * 0.62)) -Y ($screen[1] + [int]($screen[3] * 0.42)) -Right
+        # Inside the fixture's desktop panel, away from its file tiles.
+        Click-At -X ($host_.Right - 30) -Y ($host_.Bottom - 30) -Right
         $menu = Wait-Until -TimeoutMs 3000 -PollMs 50 -Condition { Get-PopupWindows | Where-Object { $before -notcontains $_.Handle } | Select-Object -First 1 }
         $shot = Save-Screen 'desktop-empty-menu'
-        Add-Observation $gate 'right-click-empty-space-opens-menu' $(if ($menu) { 'Pass' } else { 'Fail' }) $(if ($menu) { 'menu entries: ' + ((Get-UiaItems -Handle $menu.Handle | ForEach-Object { $_.Name } | Where-Object { $_ }) -join ', ') } else { 'no popup within 3 s of a real right click on empty desktop' }) @($shot)
+        $newFolder = if ($menu) { Find-UiaItem -Handle $menu.Handle -NameLike 'New folder*' } else { $null }
+        $deleteItem = if ($menu) { Find-UiaItem -Handle $menu.Handle -NameLike 'Delete*' } else { $null }
+        Add-Observation $gate 'right-click-empty-space-opens-menu' $(if ($newFolder -and -not $deleteItem) { 'Pass' } else { 'Fail' }) $(if ($menu) { 'menu entries: ' + ((Get-UiaItems -Handle $menu.Handle | ForEach-Object { $_.Name } | Where-Object { $_ }) -join ', ') } else { 'no popup within 3 s of a real right click on empty desktop' }) @($shot)
         Close-OpenPopups
     }
     finally {
@@ -389,6 +419,14 @@ function Invoke-ProbeExplorerRestart {
     Add-Observation $gate 'host-survives-explorer-restart' $(if (($hostBefore -join ',') -eq ($hostAfter -join ',')) { 'Pass' } else { 'Fail' }) ('host pids before ' + ($hostBefore -join ',') + ', after ' + ($hostAfter -join ','))
     $tray = @(Get-TopWindows -ClassName 'Shell_TrayWnd')
     Add-Observation $gate 'explorer-taskbar-back' $(if ($tray.Count) { 'Pass' } else { 'Inconclusive' }) ("Shell_TrayWnd windows: $($tray.Count)") @((Save-Screen 'explorer-restart'))
+    $panels = @(Get-TopWindows -ProcessId $hostAfter -TitleLike 'SubZeroDev.WindowManager panel')
+    $covered = @($panels | Where-Object {
+        $panel = $_
+        @($tray | Where-Object { $panel.Left -lt $_.Right -and $panel.Right -gt $_.Left -and
+            $panel.Top -lt $_.Bottom -and $panel.Bottom -gt $_.Top }).Count -gt 0
+    })
+    Add-Observation $gate 'panel-space-after-explorer-restart' $(if ($panels.Count -and -not $covered.Count) { 'Pass' } else { 'Fail' }) `
+        ("Visible panels: $($panels.Count); panels overlapping Explorer's taskbar: $($covered.Count).")
     $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-after-explorer-restart' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 5 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
 }
@@ -407,10 +445,14 @@ function Invoke-ProbeReplacementState {
     $ready = Start-WindowManager -ReadyTimeoutMs 120000
     Add-Observation $gate 'usable-desktop-appears' $(if ($ready.Ready) { 'Pass' } else { 'Fail' }) $(if ($ready.Ready) { 'a host window is visible' } else { $ready.Reason })
     if (-not $ready.Ready) { return $false }
-    if ($LogonUtc) {
-        $seconds = [int]([DateTime]::UtcNow - $LogonUtc).TotalSeconds
-        Add-Observation $gate 'sign-in-to-desktop-time' Inconclusive "about $seconds s from logon to the first observed host window (includes this script's own startup; budget is replacementStartupMs in docs/budgets.md)"
+    $live = Wait-AcceptanceInitialViews
+    $elapsedText = 'No all-contributions-live event for the current host.'
+    if ($live -and $live.Message -match 'InitialViewsReady pid=(\d+) count=(\d+) utcMs=(\d+)\.') {
+        $count = [int]$Matches[2]; $liveAt = [long]$Matches[3]
+        $startAt = ([DateTimeOffset]$guardian[0].StartTime.ToUniversalTime()).ToUnixTimeMilliseconds()
+        $elapsedText = "All $count initial contributions live $($liveAt - $startAt) ms after Guardian process creation. Native VM observation; the reference startup budget remains enforced separately by CI."
     }
+    Add-Observation $gate 'all-initial-contributions-live' $(if ($live) { 'Pass' } else { 'Fail' }) $elapsedText
     Start-Sleep -Seconds 10
     $hostIds = @(Get-HostProcessIds)
     $tray = @(Get-TopWindows -ClassName 'Shell_TrayWnd' -IncludeHidden)
@@ -425,7 +467,19 @@ function Invoke-ProbeReplacementState {
     $shot = Save-Screen 'replacement-launcher'
     Add-Observation $gate 'windows-key-opens-launcher' $(if ($launcher) { 'Pass' } else { 'Fail' }) $(if ($launcher) { 'a lone real Windows key press opened a host popup' } else { 'no host popup after a lone Windows key press (the Start menu should stay closed)' }) @($shot)
     Close-OpenPopups
-    $problems = @(Get-HostProblems -Since ([DateTimeOffset]::UtcNow.AddMinutes(-15)))
+    Send-Chord @('CTRL') 'ESC'
+    $controlLauncher=Wait-PopupOpen 5000
+    Add-Observation $gate 'ctrl-escape-opens-launcher' $(if($controlLauncher){'Pass'}else{'Fail'}) 'Real Ctrl+Esc must open the replacement launcher.' @((Save-Screen 'replacement-ctrl-escape'))
+    Close-OpenPopups
+    $minimizeFixture=Start-FixtureWindow 'WM-ACC-WIN-M' 'LightGreen' 180 140
+    try {
+        if (-not (Set-ForegroundByClick $minimizeFixture)) {throw 'Win+M fixture could not take foreground.'}
+        Send-Chord @('WIN') 'M'
+        $minimized=[bool](Wait-Until -TimeoutMs 5000 -Condition { (Get-WindowByHandle $minimizeFixture.Handle).Minimized })
+        Add-Observation $gate 'win-m-minimizes-window' $(if($minimized){'Pass'}else{'Fail'}) 'Real Win+M must minimize the visible foreground fixture.' @((Save-Screen 'replacement-win-m'))
+    } finally { Stop-Fixtures }
+    $since = if ($LogonUtc -and $LogonUtc -ne [datetime]::MinValue) { [DateTimeOffset]$LogonUtc } else { [DateTimeOffset]$guardian[0].StartTime.ToUniversalTime() }
+    $problems = @(Get-HostProblems -Since $since)
     Add-Observation $gate 'host-log-since-sign-in' $(if (-not $problems.Count) { 'Pass' } else { 'Inconclusive' }) ("$($problems.Count) warning/error lines" + $(if ($problems.Count) { ': ' + (($problems | Select-Object -First 8 | ForEach-Object { '[' + $_.Area + '] ' + $_.Message }) -join ' || ') } else { '' }))
     return $true
 }
@@ -482,11 +536,29 @@ function Invoke-ProbeTaskbarTransport {
     $process = Start-Process -FilePath $exe -ArgumentList @('"' + $log + '"') -PassThru
     $window = $null
     $forced = $false
+    $badgeText = @(); $badgeEvidence = @()
     try {
-        $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -ProcessId @([uint32]$process.Id) | Select-Object -First 1 }
+        # A console executable can also own a console window. Closing the first
+        # process window can kill the probe before its cleanup/end record.
+        $window = Wait-Until -TimeoutMs 15000 -PollMs 100 -Condition { Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.TaskbarProbe' | Select-Object -First 1 }
         $ready = Wait-Until -TimeoutMs 20000 -PollMs 250 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).Readiness }
         if (-not $ready -and $window) { [WmAcc]::PostKey($window.Handle, 0x75); $forced = $true }
-        [void](Wait-Until -TimeoutMs 50000 -PollMs 500 -Condition { (Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).SequencesEnded -ge 1 })
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($Mode -eq 'Host') {
+                foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
+                    foreach ($text in @(Get-TaskbarProbeBadgeText $panel.Handle)) {
+                        if ($text -in @('17%', '61%', 'Taskbar probe warning', 'Taskbar probe information') -and $badgeText -notcontains $text) {
+                            $badgeText += $text
+                            $badgeEvidence += (Save-Screen ('taskbar-badge-' + $badgeText.Count))
+                            $badgeEvidence += (Save-UiaDump $panel.Handle ('taskbar-badge-' + $badgeText.Count))
+                        }
+                    }
+                }
+            }
+            if ((Get-TaskbarProbeFacts -Lines (Read-SharedLines $log)).SequencesEnded -ge 1) { break }
+            Start-Sleep -Milliseconds 150
+        } while ($clock.ElapsedMilliseconds -lt 50000)
     }
     finally {
         if ($window) { [WmAcc]::Close($window.Handle) }
@@ -507,15 +579,18 @@ function Invoke-ProbeTaskbarTransport {
     if (Test-Path -LiteralPath $baselinePath) { try { $baseline = [IO.File]::ReadAllText($baselinePath) | ConvertFrom-Json } catch { $baseline = $null } }
     $trace = $null
     if ($TracePath -and (Test-Path -LiteralPath $TracePath)) { $trace = Get-TraceFacts -Lines (Read-SharedLines $TracePath) }
-    $traceFailed = @(Get-HostLogLines | Where-Object { $_.Message -match 'TaskbarTraceFailed' }).Count -gt 0
-    $verdict = Get-TaskbarTransportVerdict -Probe $facts -Trace $trace -TraceFailedInLog $traceFailed -Baseline $baseline
+    # A write failure need not contain the file name. Keep every failure from
+    # this host lifetime, including failures after a partially written trace.
+    $hostStarted = @(Get-Process -Name 'SubZeroDev.WindowManager.Host' -ErrorAction SilentlyContinue | ForEach-Object { [DateTimeOffset]$_.StartTime } | Sort-Object | Select-Object -First 1)
+    $traceFailed = -not $hostStarted.Count -or @(Get-HostLogLines -Since $(if ($hostStarted.Count) { $hostStarted[0] } else { [DateTimeOffset]::MinValue }) | Where-Object { $_.Message -match 'TaskbarTraceFailed' }).Count -gt 0
+    $verdict = Get-TaskbarTransportVerdict -Probe $facts -Trace $trace -TraceFailedInLog $traceFailed -Baseline $baseline -BadgeText $badgeText
     $traceText = 'host trace: none'
     if ($trace) {
         $distinct = if (@($trace.Distinct).Count) { @($trace.Distinct) -join ', ' } else { 'none' }
         $traceText = ('host trace: {0} messages, distinct: {1}' -f $trace.Messages, $distinct)
     }
     $shot = Save-Screen 'taskbar-transport'
-    $evidence = @($log, $shot)
+    $evidence = @($log, $shot) + $badgeEvidence
     if ($TracePath -and (Test-Path -LiteralPath $TracePath)) { $evidence += $TracePath }
     Add-Observation $gate 'taskbar-transport-probe-vs-host' $verdict.Verdict ("the probe against the host shell: $summary. $traceText. $($verdict.Reason)") $evidence
     if (@($facts.FailedDetail).Count) { Add-Observation $gate 'taskbar-native-call-failures' Fail ('failed calls: ' + (@($facts.FailedDetail) -join ' | ')) @($log) }
@@ -526,7 +601,7 @@ function Invoke-ProbeTaskbarTransport {
 function Invoke-ProbeShowDesktop {
     $gate = 'S12.6'
     $since = [DateTimeOffset]::UtcNow
-    $desktops = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
+    $desktops = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and -not [WmAcc]::Topmost($_.Handle) })
     if (-not $desktops.Count) {
         $why = if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'no visible desktop window although the layout places the desktop-icons gadget' } else { 'not applicable here: the active layout has no desktop panel, so there is nothing for Win+D to leave visible' }
         Add-Observation $gate 'win-d-with-desktop-panel' $(if (Test-ActiveLayoutPlaces 'subzerodev.desktop-icons') { 'Inconclusive' } else { 'Skipped' }) $why @((Save-Screen 'showdesk-no-desktop'))
@@ -540,8 +615,8 @@ function Invoke-ProbeShowDesktop {
         $shotShown = Save-Screen 'showdesk-after-win-d'
         $minText = if ($minimised) { 'the fixture was minimised or hidden after Win+D' } else { 'the fixture was still visible 3.5 s after Win+D' }
         Add-Observation $gate 'win-d-minimises-the-window' $(if ($minimised) { 'Pass' } else { 'Fail' }) $minText @($shotShown)
-        $stillThere = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager desktop*' })
-        Add-Observation $gate 'desktop-panel-stays-visible-after-win-d' $(if ($stillThere.Count) { 'Pass' } else { 'Fail' }) ("visible desktop windows before $($desktops.Count), after $($stillThere.Count)")
+        $stillThere = @(Get-HostWindows | Where-Object { $_.Handle -in @($desktops | ForEach-Object { $_.Handle }) -and -not $_.Minimized })
+        Add-Observation $gate 'desktop-panel-stays-visible-after-win-d' $(if ($stillThere.Count -eq $desktops.Count) { 'Pass' } else { 'Fail' }) ("visible desktop widget windows before $($desktops.Count), after $($stillThere.Count); wallpaper windows are excluded") @($shotShown)
         if ($minimised) {
             Send-Chord @('WIN') 'D'
             $restored = Wait-Until -TimeoutMs 3500 -PollMs 80 -Condition { $w = Get-WindowByHandle $fixture.Handle; if ($w -and $w.Visible -and -not $w.Minimized) { $w } }
@@ -576,7 +651,9 @@ function Invoke-ProbeShowDesktop {
 function Invoke-ProbeFullScreen {
     $gate = 'S12.3'
     $since = [DateTimeOffset]::UtcNow
-    $panels = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })
+    # Desktop widgets intentionally remain below ordinary applications. Only
+    # initially topmost panels participate in the fullscreen yield/restore gate.
+    $panels = @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' -and [WmAcc]::Topmost($_.Handle) })
     if (-not $panels.Count) { Add-Observation $gate 'panels-drop-below-full-screen-window' Inconclusive 'no visible panel to observe' @((Save-Screen 'fullscreen-no-panel')); return }
     $handles = @($panels | ForEach-Object { $_.Handle })
     $normal = Start-FixtureWindow 'WM-ACC-NORMAL' 'LightGreen' 200 160
@@ -649,11 +726,67 @@ function Invoke-ProbeSampleShots {
 
 # ------------------------------------------------------------------------------ evidence-only and not-scripted rows
 
+function Find-NativeJumpListButton {
+    foreach ($panel in @(Get-HostWindows | Where-Object { $_.Title -like 'SubZeroDev.WindowManager panel*' })) {
+        $item = Get-UiaItems -Handle $panel.Handle | Where-Object {
+            $_.Name -eq 'WM-ACC-JUMPLIST' -and $_.Type -eq 'Button' -and $_.AutomationId -eq 'window' -and
+            $_.Enabled -and $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top
+        } | Select-Object -First 1
+        if ($item) { return $item }
+    }
+    return $null
+}
+
 function Invoke-ProbeJumpListEvidence {
     $gate = 'S29.4'
-    $directory = Join-Path $env:APPDATA 'Microsoft\Windows\Recent\AutomaticDestinations'
-    $count = if (Test-Path -LiteralPath $directory) { @(Get-ChildItem -LiteralPath $directory -File).Count } else { 0 }
-    Add-Observation $gate 'jump-list-sources-present' Skipped "the guest has $count automatic-destination files; resolving them is only observable in the host's own unit tests, so a person checks real jump lists on the taskbar"
+    if ($script:Acc.Stage -ne 'replacement-run') {
+        Add-Observation $gate 'native-jump-list' Skipped 'The native jump-list launch is checked under the replacement taskbar.'
+        return
+    }
+    $exe = Join-Path $script:Acc.Install 'TaskbarProbe.exe'
+    $id = [guid]::NewGuid().ToString('N')
+    $log = Join-Path $script:Acc.Results ('jump-list-' + $id + '.log')
+    $receipt = Join-Path $script:Acc.Results ('jump-launch-' + $id + '.txt')
+    $process = $null
+    try {
+        Close-OpenPopups
+        $process = Start-Process -FilePath $exe -ArgumentList ('--jump-list "{0}" "{1}" "SubZeroDev.Acceptance.JumpList.{2}"' -f $log, $receipt, $id) -PassThru
+        [void]$script:Acc.Fixtures.Add($process)
+        $window = Wait-Until -TimeoutMs 15000 -Condition {
+            Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.JumpListProbe' | Select-Object -First 1
+        }
+        $committed = @((Read-SharedLines $log) | Where-Object { $_ -match 'native-jump-list commit=0x0 window-identity=0x00000000' }).Count -gt 0
+        if (-not $window -or -not $committed) { throw ('Windows did not commit the native jump list and window AppID: ' + ((Read-SharedLines $log) -join '; ')) }
+        foreach ($target in @(
+            @{ Name = 'WM-ACC jump-list launch'; Receipt = $receipt; Kind = 'task' },
+            @{ Name = 'WM-ACC custom destination'; Receipt = ($receipt + '.category'); Kind = 'custom-category' }
+        )) {
+            Close-OpenPopups
+            $button = Wait-Until -TimeoutMs 10000 -Condition { Find-NativeJumpListButton }
+            if (-not $button) { throw 'The real jump-list fixture did not appear on the replacement taskbar.' }
+            $point = Get-Center $button
+            Click-At -X $point.X -Y $point.Y -Right
+            $popup = Wait-PopupOpen -TimeoutMs 5000
+            if (-not $popup) { throw 'The real right click did not open a taskbar jump list.' }
+            $entry = Wait-Until -TimeoutMs 5000 -Condition { Find-UiaItem -Handle $popup.Handle -NameLike $target.Name }
+            $dump = Save-UiaDump $popup.Handle ('native-jump-list-' + $target.Kind)
+            $shot = Save-Screen ('native-jump-list-' + $target.Kind)
+            if (-not $entry) { throw ('The taskbar popup omitted the entry committed by Windows: ' + $target.Name) }
+            $point = Get-Center $entry
+            Click-At -X $point.X -Y $point.Y
+            $launched = [bool](Wait-Until -TimeoutMs 10000 -Condition {
+                (Test-Path -LiteralPath $target.Receipt) -and ([IO.File]::ReadAllText($target.Receipt).Trim() -eq 'native jump-list entry launched')
+            })
+            $withoutExplorer = -not (Get-Process explorer -ErrorAction SilentlyContinue)
+            Add-Observation $gate ('native-jump-list-' + $target.Kind + '-click-launches') $(if ($launched -and $withoutExplorer) { 'Pass' } else { 'Fail' }) "Windows committed an explicit-AppID $($target.Kind) with its public destination-list API. A real right click exposed that entry; clicking it produced a distinct fresh launch receipt=$launched; Explorer absent=$withoutExplorer. This qualifies the documented readable subset, not editing or every implicit AppID." @($log, $dump, $shot, $target.Receipt)
+        }
+    } finally {
+        Close-OpenPopups
+        if ($process -and -not $process.HasExited) {
+            foreach ($w in @(Get-TopWindows -ProcessId @([uint32]$process.Id) -ClassName 'SubZeroDev.JumpListProbe')) { [WmAcc]::Close($w.Handle) }
+            if (-not $process.WaitForExit(5000)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
 }
 
 function Add-NotScriptedRows {

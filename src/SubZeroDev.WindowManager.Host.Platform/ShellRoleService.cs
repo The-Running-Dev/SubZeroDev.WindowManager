@@ -2,14 +2,16 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using SubZeroDev.WindowManager.Host.Core;
+using SubZeroDev.WindowManager.Recovery;
 
 namespace SubZeroDev.WindowManager.Host.Platform;
 
 /// <summary>
 /// Takes the roles Explorer plays as the session's shell: a desktop window registered with
 /// <c>SetShellWindow</c>, and a shell hook window (<c>RegisterShellHookWindow</c>, and the task-manager window) that
-/// hears windows come, go, activate and flash. Both live on a thread of their own. If another process already holds the shell window
-/// the roles are left alone, <c>ShellRoleTaken</c> is logged and the host runs without them.
+/// hears windows come, go, activate and flash. Both live on a thread of their own. On Windows builds with
+/// ShellAppRuntime, its existing shell window is retained for packaged application activation, and only the
+/// hook window belongs to this service. Any other shell owner leaves the roles alone and logs <c>ShellRoleTaken</c>.
 /// Under the test hook the desktop window is never registered: a <c>shell-owner</c> file in the hook folder
 /// stands for another shell, and the desktop-ready signal and minimised-window setting are recorded in
 /// <c>desktop-actions.log</c> instead of being made.
@@ -33,6 +35,7 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
     private uint _threadId;
     private int _signalled;
     private bool _disposed;
+    private bool _ownsDesktopWindow;
 
     private ShellRoleService(string? hookDirectory, Action<string> log, nint desktop)
     {
@@ -155,7 +158,8 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
 
             Native.PeekMessage(out _, 0, 0, 0, 0);
             _threadId = Native.GetCurrentThreadId();
-            if (OtherShell() is { } owner)
+            var systemRuntime = _hookDirectory is null && _desktop == 0 && SystemShellRuntime.IsShellOwner();
+            if (!systemRuntime && OtherShell() is { } owner)
             {
                 State = ShellRoleState.Taken;
                 _log($"ShellRoleTaken: process {owner} holds the shell window; running without the shell roles.");
@@ -164,7 +168,9 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
 
             Register();
             var module = Native.GetModuleHandle(null);
-            DesktopWindow = Native.CreateWindowEx(Native.WsExToolWindow, DesktopClass, DesktopClass, Native.WsPopup, 0, 0, 0, 0, 0, 0, module, 0);
+            DesktopWindow = systemRuntime ? Native.GetShellWindow()
+                : Native.CreateWindowEx(Native.WsExToolWindow, DesktopClass, DesktopClass, Native.WsPopup, 0, 0, 0, 0, 0, 0, module, 0);
+            _ownsDesktopWindow = !systemRuntime;
             HookWindow = Native.CreateWindowEx(Native.WsExToolWindow, HookClass, HookClass, Native.WsPopup, 0, 0, 0, 0, 0, 0, module, 0);
             if (DesktopWindow == 0 || HookWindow == 0)
             {
@@ -173,7 +179,7 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
                 return;
             }
 
-            if (_hookDirectory is null && !Native.SetShellWindow(DesktopWindow))
+            if (_hookDirectory is null && !systemRuntime && !Native.SetShellWindow(DesktopWindow))
             {
                 State = ShellRoleState.Taken;
                 _log($"ShellRoleTaken: SetShellWindow failed ({Marshal.GetLastPInvokeError()}); running without the shell roles.");
@@ -186,8 +192,10 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
                 _log($"RegisterShellHookWindow failed with {Marshal.GetLastPInvokeError()}.");
             }
 
-            // As the task-manager window the hook hears flashes and rude activations with their high bit set.
-            if (_hookDirectory is null && !Native.SetTaskmanWindow(HookWindow))
+            // The Windows shell runtime retains its task-manager window. Our separately
+            // registered shell hook receives notifications without replacing that owner.
+            // When we own the desktop, the task-manager hook also hears high-bit events.
+            if (_hookDirectory is null && !systemRuntime && !Native.SetTaskmanWindow(HookWindow))
             {
                 _log($"SetTaskmanWindow failed with {Marshal.GetLastPInvokeError()}.");
             }
@@ -207,7 +215,10 @@ public sealed unsafe class ShellRoleService : IShellRoleService, IDisposable
         Native.DeregisterShellHookWindow(HookWindow);
         Hooks.TryRemove(HookWindow, out _);
         Native.DestroyWindow(HookWindow);
-        Native.DestroyWindow(DesktopWindow);
+        if (_ownsDesktopWindow)
+        {
+            Native.DestroyWindow(DesktopWindow);
+        }
     }
 
     /// <summary>The process holding the shell window when it is not this one, else null.</summary>

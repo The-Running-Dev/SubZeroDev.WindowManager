@@ -39,6 +39,8 @@ public sealed class TaskbarBackchannel : ITaskbarBackchannel
     private readonly Func<nint, WindowKey?> _resolve;
     private readonly Action<string> _log;
     private readonly Func<TaskbarMessage, TaskbarUpdate?> _decode;
+    private readonly uint _buttonCreated;
+    private readonly uint _taskbarCreated;
     private readonly ConcurrentDictionary<uint, byte> _reported = new();
     private Action<WindowKey, WindowProgress>? _progress;
     private Action<WindowKey, WindowOverlay?>? _overlay;
@@ -51,6 +53,8 @@ public sealed class TaskbarBackchannel : ITaskbarBackchannel
         _log = log;
         _decode = decode ?? new TaskbandDecoder().Decode;
         ButtonCreatedName = tray.CreatedMessageName.Replace("TaskbarCreated", "TaskbarButtonCreated", StringComparison.Ordinal);
+        _buttonCreated = Native.RegisterWindowMessage(ButtonCreatedName);
+        _taskbarCreated = Native.RegisterWindowMessage(tray.CreatedMessageName);
     }
 
     /// <summary>The registered message broadcast to ask applications to set their badges again.</summary>
@@ -98,6 +102,13 @@ public sealed class TaskbarBackchannel : ITaskbarBackchannel
     private bool Receive(TaskbarMessage message)
     {
         if (_progress is null)
+        {
+            return false;
+        }
+
+        // Our broadcasts reach our own top-level tray window too. They request
+        // readiness/re-registration, and do not contain a badge payload.
+        if (message.Message != 0 && (message.Message == _buttonCreated || message.Message == _taskbarCreated))
         {
             return false;
         }

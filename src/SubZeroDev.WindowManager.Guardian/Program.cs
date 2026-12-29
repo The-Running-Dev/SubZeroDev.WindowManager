@@ -158,7 +158,7 @@ public static partial class Program
             if (_replacement && attachIndex < 0)
             {
                 // Started by Windows as the shell: the escape hatch first, then make sure nothing else is the shell.
-                if (ShellStart.ShiftHeld(_hookDirectory))
+                if (await ShellStart.ShiftHeldAsync(_hookDirectory, Log))
                 {
                     Log("Shift is held; starting Explorer instead.");
                     await StartExplorerAsync();
@@ -175,6 +175,11 @@ public static partial class Program
 
                     Log($"Process {owner} is the shell; asking it to exit (--take-over).");
                     await ShellStart.TakeOverAsync(_hookDirectory, Log);
+                }
+
+                if (_hookDirectory is null)
+                {
+                    await SystemShellRuntime.EnsureStartedAsync(Log);
                 }
             }
 
@@ -516,8 +521,7 @@ public static partial class Program
                 return;
             }
 
-            MessageBoxW(0, $"SubZeroDev.WindowManager stopped after repeated failures. The desktop has been restored.\n\nDetails: {_logPath}",
-                "SubZeroDev.WindowManager", MbOk | MbIconError);
+            RecoveryDialog.Show($"SubZeroDev.WindowManager stopped after repeated failures. The desktop has been restored.\n\nDetails: {_logPath}", Log);
         }
 
         private RestartLimits LoadPolicy()
@@ -623,9 +627,4 @@ public static partial class Program
         }
     }
 
-    private const uint MbOk = 0x0;
-    private const uint MbIconError = 0x10;
-
-    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int MessageBoxW(nint owner, string text, string caption, uint type);
 }

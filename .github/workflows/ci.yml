@@ -4,6 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      budget_runs:
+        description: Samples per budget and experimental strip measurement
+        type: choice
+        options: ['3', '10']
+        default: '3'
 
 permissions:
   contents: read
@@ -45,6 +52,22 @@ jobs:
           global-json-file: global.json
       - name: Build
         run: dotnet build SubZeroDev.WindowManager.slnx -c Release
+      - name: Check shared VM automation entry points
+        shell: pwsh
+        run: |
+          & tools/tests/Test-AutomationAcceptance.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & tools/tests/Test-NotificationBaseline.ps1
+          & tools/tests/Test-GuestCpuTrace.ps1
+          & tools/tests/Test-FocusedNative.ps1
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-AutomationAcceptance.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-NotificationBaseline.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-GuestCpuTrace.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/tests/Test-FocusedNative.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native taskbar diagnostic and check usage entry point
         shell: pwsh
         run: |
@@ -135,6 +158,7 @@ jobs:
         shell: pwsh
         env:
           SUBZERODEV_WM_BUDGETS: ci
+          SUBZERODEV_WM_BUDGET_RUNS: ${{ inputs.budget_runs || '3' }}
           SUBZERODEV_WM_BUDGET_OUT: ${{ runner.temp }}/budgets
         run: |
           ./tools/Check-Budgets.ps1 -OutputDirectory $env:SUBZERODEV_WM_BUDGET_OUT

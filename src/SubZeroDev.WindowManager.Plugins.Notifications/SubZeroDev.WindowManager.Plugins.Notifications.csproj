@@ -4,6 +4,9 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>SubZeroDev.WindowManager.Plugins.Notifications</RootNamespace>
     <SelfContained>false</SelfContained>
+    <!-- The native idle trace is dominated by background tiered compilation.
+         Compile each method once instead of recompiling this mostly idle worker. -->
+    <TieredCompilation>false</TieredCompilation>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>

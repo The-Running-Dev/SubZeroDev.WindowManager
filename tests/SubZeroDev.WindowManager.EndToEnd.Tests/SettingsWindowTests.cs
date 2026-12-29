@@ -86,6 +86,7 @@ public sealed partial class SettingsWindowTests
         Assert.Equal(0, await Restart(run));
         status = await run.WaitForAsync(s => Reason(s, Clock) == "Disabled", Startup);
         Assert.Null(Plugin(status, Clock)?["pid"]);
+        await run.WaitForAsync(_ => run.HostLog().Contains($"InitialViewsReady pid={run.Process!.Id} ", StringComparison.Ordinal), Startup);
         status = await SettingsUiAsync(run, new JsonObject { ["page"] = "plugins" }, new JsonObject { ["select"] = Clock });
         Assert.Equal("Disabled", (string?)Row(status, Clock)["state"]);
 

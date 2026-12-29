@@ -427,8 +427,15 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
             switch (request.Message)
             {
                 case NotifyMessage.Add:
-                    if (entry is not null || !Native.IsWindow(request.Window))
+                    if (entry is not null)
                     {
+                        TraceNotify(request, "duplicate", _icons.Count);
+                        return false;
+                    }
+
+                    if (!Native.IsWindow(request.Window))
+                    {
+                        TraceNotify(request, "invalid-owner", _icons.Count);
                         return false;
                     }
 
@@ -441,6 +448,7 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
                 case NotifyMessage.Modify:
                     if (entry is null)
                     {
+                        TraceNotify(request, "missing-modify", _icons.Count);
                         return false;
                     }
 
@@ -450,6 +458,7 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
                 case NotifyMessage.Delete:
                     if (entry is null)
                     {
+                        TraceNotify(request, "missing-delete", _icons.Count);
                         return false;
                     }
 
@@ -460,6 +469,7 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
                 case NotifyMessage.SetVersion:
                     if (entry is null)
                     {
+                        TraceNotify(request, "missing-version", _icons.Count);
                         return false;
                     }
 
@@ -469,6 +479,8 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
                 default:
                     return entry is not null;
             }
+
+            TraceNotify(request, "accepted", _icons.Count);
         }
 
         if (changed)
@@ -477,6 +489,18 @@ public sealed unsafe class TrayHost : ITrayHost, IDisposable
         }
 
         return true;
+    }
+
+    private void TraceNotify(NotifyRequest request, string disposition, int icons)
+    {
+        try
+        {
+            _trace?.TrayResult(request.Message, KeyOf(request), request.Window, request.Tip, disposition, icons);
+        }
+        catch (Exception e)
+        {
+            _log($"TaskbarTraceFailed: {e.Message}");
+        }
     }
 
     private void Apply(Entry entry, NotifyRequest request)

@@ -243,6 +243,15 @@ public sealed class RecoveryTests
         Assert.Null(panel["appBarRect"]);
         Assert.Equal(before, Interactive.PrimaryWorkArea());
         Assert.Contains("JournalWriteFailed", run.HostLog(), StringComparison.Ordinal);
+
+        // A reserve panel that could not register initially must retry when the
+        // shell comes back. It must take the journalled first-registration path.
+        File.SetAttributes(run.JournalPath, FileAttributes.Normal);
+        Interactive.SendTaskbarCreated((nint)(long)status["shellEventsWindow"]!);
+        status = await run.WaitForAsync(s => Panel(s)["appBarRect"] is not null, Startup);
+        Assert.Equal("reserve", (string?)Panel(status)["behaviour"]);
+        Assert.Null(Panel(status)["reserveError"]);
+        Assert.Equal("appBar", (string?)Assert.Single(run.ReadJournal()!["entries"]!.AsArray())!["kind"]);
         Assert.Equal(0, await run.StopAsync());
     }
 

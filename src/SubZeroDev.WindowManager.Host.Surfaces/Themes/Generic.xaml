@@ -164,7 +164,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="wm:WmStack">
-                    <StackPanel x:Name="PART_Items" Spacing="4" VerticalAlignment="Center" />
+                    <wm:WmFitPanel x:Name="PART_Items" Spacing="4" VerticalAlignment="Center" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

@@ -1,13 +1,9 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using SubZeroDev.WindowManager.Protocol;
 using SubZeroDev.WindowManager.Sdk;
-
-[assembly: SupportedOSPlatform("windows")]
 
 namespace SubZeroDev.WindowManager.Plugins.Indicators;
 
@@ -111,13 +107,13 @@ public sealed class IndicatorsPlugin : Plugin
                 Refresh();
                 break;
             case "settings" when e.Kind == ElementEventKind.Invoked && SettingsPages.TryGetValue(popup.PopupId, out var page):
-                OpenSettings(page);
+                await OpenSettingsAsync(page).ConfigureAwait(false);
                 await popup.CloseAsync(ct).ConfigureAwait(false);
                 break;
         }
     }
 
-    private void OpenSettings(string uri)
+    private async Task OpenSettingsAsync(string uri)
     {
         if (_hook is not null)
         {
@@ -127,7 +123,30 @@ public sealed class IndicatorsPlugin : Plugin
         }
 
         AllowSetForegroundWindow(AsfwAny);
-        using var process = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        Context.Log.LogInformation("SettingsActivationRequested uri={Uri}", uri);
+        // ShellExecute's protocol broker can fail when Explorer is absent.
+        // Use the Windows URI activation API directly, including its refusal result.
+        var launched = await SettingsActivation.TryUriAsync(
+            async () => await Windows.System.Launcher.LaunchUriAsync(new Uri(uri)),
+            e => Context.Log.LogWarning("SettingsUriActivationFailed uri={Uri} hresult=0x{HResult:X8}", uri, e.HResult))
+            .ConfigureAwait(false);
+        Context.Log.LogInformation("SettingsUriActivationCompleted uri={Uri} launched={Launched}", uri, launched);
+        if (!launched)
+        {
+            // Activate Settings itself if the URI broker cannot serve a replacement
+            // shell. Pass the original URI so the requested page is preserved.
+            var manager = (SettingsActivation.IApplicationActivationManager)new SettingsActivation.ApplicationActivationManager();
+            try
+            {
+                SettingsActivation.CoAllowSetForegroundWindow(manager, 0);
+                manager.ActivateApplication(SettingsActivation.AppId, uri, 0, out var processId);
+                Context.Log.LogInformation("SettingsDirectActivationCompleted uri={Uri} pid={ProcessId}", uri, processId);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(manager);
+            }
+        }
     }
 
     /// <summary>Reads the source; on a change, updates the popups and tells the panel items.</summary>

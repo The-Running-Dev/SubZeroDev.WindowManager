@@ -472,12 +472,17 @@ public sealed class NotificationsPlugin : Plugin
             return ErrorNames.IdentityMissing;
         }
 
+        if (!snapshot.SwitchedOn)
+        {
+            return ErrorNames.NotificationsOff;
+        }
+
         if (snapshot.Access != "allowed")
         {
             return ErrorNames.AccessDenied;
         }
 
-        return snapshot.SwitchedOn ? null : ErrorNames.NotificationsOff;
+        return null;
     }
 
     private void PublishAll()
@@ -582,7 +587,9 @@ public sealed class NotificationsPlugin : Plugin
         await _work.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_snapshot is null && _readError is null)
+            // Windows can miss change events. Re-read the authority whenever
+            // opening the centre, including after a prior successful snapshot.
+            if (!toggle || (!_centreOpen && !_setupOpen))
             {
                 await RefreshLockedAsync(ct).ConfigureAwait(false);
             }

@@ -13,13 +13,13 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
 
     private readonly Lock _gate = new();
     private readonly Dictionary<uint, ProcessInfo> _processes = [];
-    private readonly Dictionary<nint, (WindowFingerprint Print, string? Aumid)> _aumids = [];
+    private readonly WindowAppIdCache _aumids = new();
 
     private readonly record struct ProcessInfo(long StartTicks, string? Exe, long Stamp);
 
     public WindowFingerprint? Fingerprint(nint hwnd)
     {
-        if (hwnd == 0 || !Native.IsWindow(hwnd))
+        if (!IsTopLevel(hwnd))
         {
             return null;
         }
@@ -30,7 +30,7 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
 
     public WindowFacts? Read(nint hwnd)
     {
-        if (hwnd == 0 || !Native.IsWindow(hwnd))
+        if (!IsTopLevel(hwnd))
         {
             return null;
         }
@@ -60,6 +60,12 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
             processId == (uint)Environment.ProcessId,
             hwnd == Native.GetShellWindow());
     }
+
+    // WinEvents also report OBJID_WINDOW for child controls (for example WinForms labels).
+    // They must never acquire a WindowKey or reach DwmRegisterThumbnail. An owned popup
+    // is still top-level, so testing GW_OWNER/GetParent would exclude valid windows.
+    private static bool IsTopLevel(nint hwnd) => hwnd != 0 && Native.IsWindow(hwnd)
+        && ((long)Native.GetWindowLongPtr(hwnd, Native.GwlStyle) & Native.WsChild) == 0;
 
     private static string ClassOf(nint hwnd)
     {
@@ -148,29 +154,10 @@ public sealed unsafe class Win32WindowFacts : IWindowFacts
         }
     }
 
-    /// <summary>The application user model id of the window, read once per window identity.</summary>
+    /// <summary>Cache established identities; retry missing IDs that applications can assign after CreateWindow.</summary>
     private string? AumidOf(nint hwnd, WindowFingerprint print)
     {
-        lock (_gate)
-        {
-            if (_aumids.TryGetValue(hwnd, out var cached) && cached.Print == print)
-            {
-                return cached.Aumid;
-            }
-        }
-
-        var aumid = ReadAumid(hwnd);
-        lock (_gate)
-        {
-            if (_aumids.Count > CacheLimit)
-            {
-                _aumids.Clear();
-            }
-
-            _aumids[hwnd] = (print, aumid);
-        }
-
-        return aumid;
+        return _aumids.Read(hwnd, print, Native.IsWindowVisible, ReadAumid);
     }
 
     private static string? ReadAumid(nint hwnd)

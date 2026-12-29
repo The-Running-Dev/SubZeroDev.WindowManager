@@ -1,0 +1,61 @@
+{
+  "SchemaVersion": 1,
+  "Name": "WindowManager focused native power acceptance",
+  "Packages": {
+    "bundle": "artifacts/bundle.zip",
+    "bootstrap": "artifacts/Start-AcceptanceVM.ps1",
+    "suite": "artifacts/suite.zip"
+  },
+  "Steps": [
+    {
+      "Id": "power-prepare",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/windowmanager.ps1",
+      "TimeoutSeconds": 600
+    },
+    {
+      "Id": "power-lock",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/power.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true
+    },
+    {
+      "Id": "power-signout",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/power.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "SessionEnd": "SignOut"
+    },
+    {
+      "Id": "power-restart",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/power.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "SessionEnd": "Restart"
+    },
+    {
+      "Id": "power-shutdown",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/power.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true,
+      "SessionEnd": "Shutdown"
+    },
+    {
+      "Id": "power-final",
+      "Account": "Standard",
+      "Action": "Script",
+      "Script": "tools/automation/power.ps1",
+      "TimeoutSeconds": 600,
+      "FreshSignIn": true
+    }
+  ]
+}

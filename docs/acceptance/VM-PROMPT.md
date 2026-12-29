@@ -3,11 +3,11 @@
 Codex is not required in the VM. For manual testing use [VM-MANUAL.md](VM-MANUAL.md) and the installed Test-AcceptanceVM.ps1 runner. If you choose to install an assistant in the guest, the following prompt is optional:
 
 ```text
-Continue SubZeroDev.WindowManager acceptance from PR #46:
-https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/46
+Continue SubZeroDev.WindowManager acceptance from PR #93:
+https://github.com/The-Running-Dev/SubZeroDev.WindowManager/pull/93
 
 This is my disposable Windows 11 x64 VM, prepared for native shell acceptance.
-The bootstrap installs to C:\WindowManager and initially launches alongside Explorer.
+The bootstrap installs to C:\WindowManager-r18 and initially launches alongside Explorer.
 If it is not installed, run the one-command setup in the repository's
 docs/acceptance/VM-START-HERE.md. Read the installed docs/acceptance/VM-START-HERE.md,
 docs/acceptance.md, docs/acceptance/INSPECTION.md, docs/replacement-mode.md and
@@ -16,8 +16,8 @@ and acceptance-artifacts.json for the exact installed build and hashes.
 
 Inspect this guest and work through the acceptance ledger. Record the Windows
 build, graphics support, tested build, commands, expected/observed results,
-failures and recovery under C:\WindowManager\acceptance-results. Keep notification
-contents and other personal data out of shared evidence. Keep work in PR #46;
+failures and recovery under C:\WindowManager-r18\acceptance-results. Keep notification
+contents and other personal data out of shared evidence. Keep work in PR #93;
 fetch its branch into a separate source checkout if code changes are needed.
 
 I authorize installing/running this candidate and performing the documented

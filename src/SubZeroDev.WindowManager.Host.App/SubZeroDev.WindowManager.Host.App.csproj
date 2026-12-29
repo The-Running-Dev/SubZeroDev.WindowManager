@@ -50,7 +50,7 @@
       <TrayFiles Include="..\SubZeroDev.WindowManager.Plugins.Tray\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
       <DesktopIconsFiles Include="..\SubZeroDev.WindowManager.Plugins.DesktopIcons\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
       <SessionFiles Include="..\SubZeroDev.WindowManager.Plugins.Session\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
-      <IndicatorsFiles Include="..\SubZeroDev.WindowManager.Plugins.Indicators\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
+      <IndicatorsFiles Include="..\SubZeroDev.WindowManager.Plugins.Indicators\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\**\*" />
       <NotificationsFiles Include="..\SubZeroDev.WindowManager.Plugins.Notifications\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\**\*" />
       <DesktopsFiles Include="..\SubZeroDev.WindowManager.Plugins.Desktops\bin\$(Configuration)\net10.0\$(RuntimeIdentifier)\**\*" />
       <QuickSettingsFiles Include="..\SubZeroDev.WindowManager.Plugins.QuickSettings\bin\$(Configuration)\net10.0-windows10.0.26100.0\$(RuntimeIdentifier)\**\*" />

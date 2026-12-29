@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Windows.Automation;
 
 namespace SubZeroDev.WindowManager.EndToEnd.Tests;
 
@@ -28,6 +29,47 @@ public sealed class TrayTests
     private const uint AppBarGetTaskbarPos = 5;
     private const uint EdgeTop = 1;
     private static readonly TimeSpan Startup = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task S19_1_an_icon_added_after_two_existing_icons_reaches_the_rendered_list()
+    {
+        HostRun.RequireDesktop();
+        using var run = HostRun.Create();
+        var layout = JsonNode.Parse(File.ReadAllText(Path.Combine(HostRun.ContentDirectory, "layouts", "subzerodev.shell.json")))!;
+        layout["id"] = "subzerodev.default";
+        layout["panels"]![0]!["placement"] = new JsonObject
+        {
+            ["float"] = new JsonObject { ["x"] = 0, ["y"] = 200, ["width"] = 800, ["height"] = 40 },
+        };
+        layout["panels"]![0]!["behaviour"] = "overlay";
+        run.WriteDataFile(Path.Combine("layouts", "subzerodev.default.json"), layout.ToJsonString());
+        run.Start(HostRun.HostExe, "--mode", "replacement");
+        var status = await run.WaitForAsync(Live, Startup);
+        using var client = TrayClient.Open((string)status["tray"]!["className"]!);
+        foreach (var id in new uint[] { 1, 2, 3 })
+        {
+            Assert.Equal(1, client.Notify(Add, id, MessageFlag | IconFlag | TipFlag, $"Native-like {id}"));
+            status = await run.WaitForAsync(s => Item(s, client.Key(id)) is not null, TimeSpan.FromSeconds(5));
+            foreach (var existing in Enumerable.Range(1, (int)id))
+            {
+                Assert.Equal($"Native-like {existing}", (string?)Item(status, client.Key((uint)existing))?["tooltip"]);
+            }
+
+            var handle = (nint)(long)status["panels"]![0]!["handle"]!;
+            await WaitUntilAsync(() =>
+            {
+                var button = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.NameProperty, $"Native-like {id}"));
+                return button is not null && !button.Current.IsOffscreen && button.Current.BoundingRectangle.Width > 0;
+            }, $"the actual third-party tray button {id} in the UI Automation tree");
+        }
+
+        Assert.Equal(1, client.Notify(Delete, 2, 0));
+        status = await run.WaitForAsync(s => Item(s, client.Key(2)) is null, TimeSpan.FromSeconds(5));
+        Assert.NotNull(Item(status, client.Key(1)));
+        Assert.NotNull(Item(status, client.Key(3)));
+        Assert.Equal(0, await run.StopAsync());
+    }
 
     [Fact]
     public async Task S19_1_an_icon_is_added_changed_and_deleted_on_the_panel()

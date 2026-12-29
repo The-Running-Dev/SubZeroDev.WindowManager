@@ -391,6 +391,8 @@ public sealed class RunningWindowsPlugin : Plugin
             Context.Log.LogWarning("The jump list of {Exe} could not be read: {Reason}", window.Exe, e.Message);
         }
 
+        Context.Log.LogInformation("JumpListRead window={WindowKey} group={GroupKey} exe={Exe} aumid={Aumid} entries={Count}",
+            window.WindowKey, window.GroupKey, window.Exe, window.Aumid, entries.Count);
         return entries;
     }
 

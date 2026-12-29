@@ -206,7 +206,7 @@ public sealed partial class BudgetTests
                 $"run {i + 1}: " + string.Join(", ", runs[^1].Select(pair => $"{pair.Key}={pair.Value:0.##}")));
         }
 
-        Write(Summarise(runs, ["drawnButtons", "drawMs", "hostPrivateMb", "runningWindowsPrivateMb", "hostIdleCpuPercent"], null), "strip.json");
+        Write(Summarise(runs, ["drawnButtons", "drawMs", "hostPrivateMb", "runningWindowsPrivateMb", "hostIdleCpuPercent", "hostIdleWithDiagnosticsCpuPercent"], null), "strip.json");
     }
 
     private static async Task<Dictionary<string, double>> MeasureWithWindowsOnceAsync(bool strip = false)
@@ -249,11 +249,38 @@ public sealed partial class BudgetTests
 
         host.Refresh();
         var revisionAfter = (long)(await run.WaitForStatusAsync())["windowModel"]!["revision"]!;
+        var withDiagnostics = (host.TotalProcessorTime - cpuBefore).TotalMilliseconds / wall.Elapsed.TotalMilliseconds * 100;
+        double? withoutDiagnostics = null;
+        if (strip)
+        {
+            // Prove all 300 buttons are drawn before AND after removing diagnostic sampling.
+            // Pausing snapshots leaves rendering, model updates, workers and the watchdog running.
+            var generation = (int)(await run.WaitForStatusAsync())["diagnosticsGeneration"]!;
+            try
+            {
+                await DiagnosticsModeAsync(run, "pause");
+                await Task.Delay(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+                host.Refresh();
+                var quietCpu = host.TotalProcessorTime;
+                var quietWall = Stopwatch.StartNew();
+                await Task.Delay(Idle, TestContext.Current.CancellationToken);
+                host.Refresh();
+                withoutDiagnostics = (host.TotalProcessorTime - quietCpu).TotalMilliseconds / quietWall.Elapsed.TotalMilliseconds * 100;
+            }
+            finally
+            {
+                await DiagnosticsModeAsync(run, "resume");
+            }
+            var resumed = await run.WaitForAsync(s => (int?)s["diagnosticsGeneration"] > generation, Reaction);
+            Assert.Equal(Windows, StripButtons(resumed) - buttonsBefore);
+            Assert.Equal(Windows, (int)resumed["windowModel"]!["synthetic"]!);
+        }
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"private MB before the windows {privateBefore:0.#}; settled after {settle}; revisions during idle {revisionAfter - revisionBefore}; cpu % per 10 s: {string.Join(", ", slices)}");
         var measured = new Dictionary<string, double>(StringComparer.Ordinal)
         {
-            ["hostIdleCpuPercent"] = (host.TotalProcessorTime - cpuBefore).TotalMilliseconds / wall.Elapsed.TotalMilliseconds * 100,
+            ["hostIdleCpuPercent"] = withoutDiagnostics ?? withDiagnostics,
+            ["hostIdleWithDiagnosticsCpuPercent"] = withDiagnostics,
             ["hostPrivateMb"] = Megabytes(host.PrivateMemorySize64),
             ["runningWindowsPrivateMb"] = WorkerMegabytes(status, RunningWindows),
             ["drawnButtons"] = drawn,
@@ -261,6 +288,24 @@ public sealed partial class BudgetTests
         };
         Assert.Equal(0, await run.StopAsync());
         return measured;
+    }
+
+    private static async Task DiagnosticsModeAsync(HostRun run, string mode)
+    {
+        var applied = Path.Combine(run.HookDirectory, "diagnostics-mode-applied");
+        File.Delete(applied);
+        File.WriteAllText(Path.Combine(run.HookDirectory, "diagnostics-mode"), mode);
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < Reaction)
+        {
+            try
+            {
+                if (File.Exists(applied) && File.ReadAllText(applied) == mode) return;
+            }
+            catch (IOException) { /* The UI thread may still be writing its acknowledgement. */ }
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+        Assert.Fail($"The diagnostic snapshot loop did not acknowledge '{mode}'.");
     }
 
     /// <summary>

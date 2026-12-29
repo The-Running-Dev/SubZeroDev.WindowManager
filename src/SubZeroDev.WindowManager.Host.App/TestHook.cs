@@ -59,6 +59,9 @@ internal sealed class TestHook
     private int _reading;
     private readonly DispatcherQueue _dispatcher;
     private JsonObject? _lastPresetApply;
+    private bool _snapshotsPaused;
+    private int _diagnosticsGeneration;
+    private readonly Dictionary<XamlRoot, RectInt> _snapshotBounds = [];
 
     public TestHook(string directory, App app, HostOptions options, Locations locations, ThemeEngine theme, SurfaceManager surfaces,
         IPluginSupervisor supervisor, WorkerLauncher launcher, IPackageCatalog catalog, DispatcherQueue dispatcher,
@@ -150,6 +153,10 @@ internal sealed class TestHook
         }
 
         WatchPointers();
+        if (_snapshotsPaused)
+        {
+            return;
+        }
 
         // The snapshot reads UI objects here; the file is written off the UI thread so a slow disk
         // (an antivirus scan of the temp folder) is not counted as a UI stall. A tick that finds the
@@ -183,6 +190,16 @@ internal sealed class TestHook
     {
         try
         {
+            if (Take("diagnostics-mode") is { Length: > 0 } mode)
+            {
+                Post(() =>
+                {
+                    _snapshotsPaused = mode[0].Trim() == "pause";
+                    _diagnosticsGeneration++;
+                    File.WriteAllText(Path.Combine(_directory, "diagnostics-mode-applied"),
+                        _snapshotsPaused ? "pause" : "resume");
+                });
+            }
             if (File.Exists(Path.Combine(_directory, "exit")))
             {
                 Post(() =>
@@ -435,6 +452,17 @@ internal sealed class TestHook
 
     private JsonObject Snapshot()
     {
+        // One root lookup per host window, rather than a COM ancestry walk for every
+        // control against every panel on each quarter-second diagnostic snapshot.
+        _snapshotBounds.Clear();
+        foreach (var panel in _surfaces.Panels)
+        {
+            if (panel.Panel.XamlRoot is { } root) _snapshotBounds[root] = panel.Bounds;
+        }
+        foreach (var popup in _surfaces.Popups.Where(popup => popup.IsOpen))
+        {
+            if (popup.Frame.XamlRoot is { } root) _snapshotBounds[root] = popup.Bounds;
+        }
         var panels = new JsonArray();
         var z = DesktopSurface.ZOrder();
         int? Z(nint handle) => z.TryGetValue(handle, out var index) ? index : null;
@@ -621,6 +649,7 @@ internal sealed class TestHook
             }).ToArray()),
             ["workerMessages"] = WorkerChannel.MessagesSent,
             ["settingsWindow"] = _app.Settings?.Snapshot(),
+            ["diagnosticsGeneration"] = _diagnosticsGeneration,
             ["lastSettingsUi"] = _lastSettingsUi,
             ["settingsUiRuns"] = _settingsUiRuns,
             ["panels"] = panels,
@@ -744,9 +773,8 @@ internal sealed class TestHook
     /// <summary>The element's bounds in physical screen pixels, or null before it is laid out.</summary>
     private JsonObject? ScreenBounds(FrameworkElement element)
     {
-        RectInt? bounds = _surfaces.Panels.FirstOrDefault(panel => IsDescendant(element, panel.Panel))?.Bounds
-            ?? _surfaces.Popups.FirstOrDefault(popup => popup.IsOpen && IsDescendant(element, popup.Frame))?.Bounds;
-        if (bounds is not { } window || element.ActualWidth <= 0 || element.XamlRoot is not { } root)
+        if (element.ActualWidth <= 0 || element.XamlRoot is not { } root
+            || !_snapshotBounds.TryGetValue(root, out var window))
         {
             return null;
         }
